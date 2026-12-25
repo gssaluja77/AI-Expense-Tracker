@@ -3,12 +3,14 @@
  * explicit — every form dropdown, server validator, and AI prompt reads
  * from here, so adding a currency is a single-edit change.
  *
- * MVP scope: INR + USD. Multi-currency FX polish will broaden this list.
+ * Supported: INR, USD, EUR. To add one, append it here and give it a
+ * fallback rate in `src/lib/fx/rates.ts`.
  */
 
 export const SUPPORTED_CURRENCIES = [
   { code: "INR", label: "INR — Indian Rupee", symbol: "₹" },
   { code: "USD", label: "USD — US Dollar", symbol: "$" },
+  { code: "EUR", label: "EUR — Euro", symbol: "€" },
 ] as const;
 
 export type SupportedCurrencyCode = (typeof SUPPORTED_CURRENCIES)[number]["code"];

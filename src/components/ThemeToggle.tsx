@@ -1,29 +1,68 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
-import { useTheme } from "@/components/providers/ThemeProvider";
+import { Monitor, Moon, Sun } from "lucide-react";
+import { useTheme, type ThemePreference } from "@/components/providers/ThemeProvider";
 import { cn } from "@/lib/utils/cn";
 
-interface ThemeToggleProps {
-  className?: string;
-}
+const OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+];
 
-export function ThemeToggle({ className }: ThemeToggleProps) {
-  const { theme, toggleTheme } = useTheme();
-  const isDark = theme === "dark";
+/** Compact button: shows the current choice and steps light → dark → system. */
+export function ThemeToggle({ className }: { className?: string }) {
+  const { preference, setPreference } = useTheme();
+  const index = OPTIONS.findIndex((o) => o.value === preference);
+  const current = OPTIONS[index];
+  const next = OPTIONS[(index + 1) % OPTIONS.length];
+  const Icon = current.icon;
+  const label = `Theme: ${current.label}. Switch to ${next.label}`;
 
   return (
     <button
       type="button"
-      onClick={toggleTheme}
-      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-      title={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      onClick={() => setPreference(next.value)}
+      aria-label={label}
+      title={label}
       className={cn(
         "inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
         className
       )}
     >
-      {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+      <Icon className="h-5 w-5" />
     </button>
+  );
+}
+
+/** Three-way picker for the settings page. Applies immediately. */
+export function ThemePicker() {
+  const { preference, setPreference } = useTheme();
+  return (
+    <div
+      role="group"
+      aria-label="Theme"
+      className="flex shrink-0 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+    >
+      {OPTIONS.map(({ value, label, icon: Icon }) => {
+        const active = value === preference;
+        return (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => setPreference(value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+              active
+                ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+            )}
+          >
+            <Icon className="h-4 w-4" /> {label}
+          </button>
+        );
+      })}
+    </div>
   );
 }

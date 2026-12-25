@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "@/lib/constants/payment-methods";
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
 import type {
   AiMeta,
@@ -34,6 +35,11 @@ export interface ITransaction extends Document {
   baseCurrency: string;       // usually "INR"
   exchangeRate: number;       // local -> base, captured at the time of tx
   type: TransactionType;
+  /**
+   * Set when the entry is deliberately left out of totals (store-wallet money,
+   * or the user said so). `type` is then "transfer"; `was` is what it really is.
+   */
+  uncounted?: { was: "expense" | "income" };
 
   // --- Classification ------------------------------------------------------
   category: string;           // e.g. "Food"
@@ -52,6 +58,8 @@ export interface ITransaction extends Document {
   source: TransactionSource;
   aiMeta?: AiMeta;
   receipt?: ReceiptInfo;
+  /** Where an auto-imported record came from (e.g. a Gmail message). */
+  external?: { provider: "gmail"; messageId: string; from?: string; subject?: string };
 
   // --- Recurrence / Subscription ------------------------------------------
   isRecurring: boolean;
@@ -142,6 +150,10 @@ const TransactionSchema = new Schema<ITransaction>(
       required: true,
       default: "expense",
     },
+    uncounted: {
+      type: new Schema({ was: { type: String, enum: ["expense", "income"], required: true } }, { _id: false }),
+      default: undefined,
+    },
 
     category: { type: String, required: true, default: "Uncategorized", index: true },
     subcategory: String,
@@ -153,7 +165,7 @@ const TransactionSchema = new Schema<ITransaction>(
     date: { type: Date, required: true, default: () => new Date(), index: true },
     paymentMethod: {
       type: String,
-      enum: ["cash", "card", "upi", "bank", "wallet", "other"],
+      enum: [...PAYMENT_METHODS],
     },
     location: {
       lat: Number,
@@ -163,13 +175,25 @@ const TransactionSchema = new Schema<ITransaction>(
 
     source: {
       type: String,
-      enum: ["manual", "nlp", "ocr", "import", "recurring"],
+      enum: ["manual", "nlp", "ocr", "import", "recurring", "email"],
       required: true,
       default: "manual",
       index: true,
     },
     aiMeta: AiMetaSchema,
     receipt: ReceiptSchema,
+    external: {
+      type: new Schema(
+        {
+          provider: { type: String, enum: ["gmail"], required: true },
+          messageId: { type: String, required: true },
+          from: String,
+          subject: String,
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
 
     isRecurring: { type: Boolean, default: false, index: true },
     subscription: { type: Schema.Types.ObjectId, ref: "Subscription" },
@@ -198,6 +222,11 @@ TransactionSchema.index({ user: 1, category: 1, date: -1 });
 TransactionSchema.index({ user: 1, merchant: 1, amount: 1 }); // subscription detection
 TransactionSchema.index({ user: 1, "shared.isShared": 1 });
 TransactionSchema.index({ user: 1, isRecurring: 1, "recurrence.nextDate": 1 });
+// One transaction per imported email — makes Gmail sync idempotent.
+TransactionSchema.index(
+  { user: 1, "external.provider": 1, "external.messageId": 1 },
+  { unique: true, partialFilterExpression: { "external.messageId": { $exists: true } } }
+);
 
 // Full-text index across descriptive fields (used by RAG + manual search).
 TransactionSchema.index(

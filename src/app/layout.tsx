@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 
 export const metadata: Metadata = {
   title: {
@@ -35,12 +36,14 @@ export const viewport: Viewport = {
 
 // Injected into <head> so the theme class is set BEFORE React hydration,
 // preventing the classic "flash of wrong theme" on first paint.
-// Defaults to dark unless the user has explicitly chosen "light".
+// Follows the device setting unless the user explicitly chose light or dark.
 const themeInitScript = `
 (function () {
   try {
     var stored = localStorage.getItem('trackflow-theme');
-    var theme = stored === 'light' ? 'light' : 'dark';
+    var theme = stored === 'light' || stored === 'dark'
+      ? stored
+      : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.classList.toggle('dark', theme === 'dark');
     document.documentElement.style.colorScheme = theme;
   } catch (e) {
@@ -70,6 +73,7 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <ThemeProvider>{children}</ThemeProvider>
+        <ServiceWorkerRegistrar />
       </body>
     </html>
   );

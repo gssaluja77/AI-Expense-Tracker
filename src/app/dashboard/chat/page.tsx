@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/auth/session";
 import { getChatPageBootstrap } from "@/lib/chat/bootstrap";
-import { ChatView } from "@/components/chat/ChatView";
+import { ChatPageGate } from "@/components/chat/ChatPageGate";
 
 export const metadata = { title: "Chat" };
 
@@ -24,7 +24,8 @@ export default async function ChatPage({
   });
 
   return (
-    <ChatView
+    <ChatPageGate
+      renderId={crypto.randomUUID()}
       userName={user.name}
       baseCurrency={user.baseCurrency}
       initialConversations={boot.conversations}

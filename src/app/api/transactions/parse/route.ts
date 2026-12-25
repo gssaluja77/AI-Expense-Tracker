@@ -10,6 +10,7 @@ import {
   rateLimitHeaders,
   rateLimitMessage,
 } from "@/lib/cache/rate-limit";
+import { AI_NOT_CONFIGURED_MESSAGE, isAiConfigured, isQuotaError } from "@/lib/ai/model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,9 +36,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (!process.env.OPENROUTER_API_KEY) {
+  if (!isAiConfigured()) {
     return NextResponse.json(
-      { error: "OPENROUTER_API_KEY is not configured." },
+      { error: AI_NOT_CONFIGURED_MESSAGE },
       { status: 503 }
     );
   }
@@ -114,11 +115,11 @@ export async function POST(req: Request) {
     const message = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line no-console
     console.error("[api/transactions/parse] failed", err);
-    if (/quota|rate[_ -]?limit|429/i.test(message)) {
+    if (isQuotaError(err)) {
       return NextResponse.json(
         {
           error:
-            "Gemini quota exceeded. Switch `GEMINI_MODEL` in .env or enable billing.",
+            "All free AI models are busy or out of quota right now. Please try again in a minute.",
         },
         { status: 429 }
       );

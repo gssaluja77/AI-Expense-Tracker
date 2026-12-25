@@ -14,7 +14,7 @@ export function BottomNav() {
       className="safe-area-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/90 backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-950/90"
     >
       <ul className="mx-auto flex max-w-screen-sm items-stretch justify-between px-2">
-        {NAV_ITEMS.map(({ href, activePath, label, icon: Icon }) => {
+        {NAV_ITEMS.filter((i) => !i.desktopOnly).map(({ href, activePath, label, shortLabel, icon: Icon }) => {
           const match = activePath ?? href;
           const active =
             match === "/dashboard"
@@ -32,7 +32,7 @@ export function BottomNav() {
                 )}
               >
                 <Icon className="h-5 w-5" />
-                {label}
+                {shortLabel ?? label}
               </Link>
             </li>
           );

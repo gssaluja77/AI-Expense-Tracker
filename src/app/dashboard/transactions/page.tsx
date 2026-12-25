@@ -2,25 +2,24 @@ import Link from "next/link";
 import {
   ArrowDownRight,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
+  EyeOff,
   ReceiptText,
   Wallet,
 } from "lucide-react";
 
 import { requireUser } from "@/lib/auth/session";
+import { Pager } from "@/components/ui/Pager";
+import { PAGE_SIZE } from "@/lib/utils/paging";
 import {
   listTransactions,
   listUserCategories,
   getTransactionStats,
 } from "@/lib/transactions/queries";
 import { formatCurrency } from "@/lib/utils/format";
-import { TransactionsFilterBar } from "@/components/transactions/TransactionsFilterBar";
 import { TransactionsView } from "@/components/transactions/TransactionsView";
 import { DashboardNlpEntry } from "@/components/dashboard/DashboardNlpEntry";
 import type { TransactionType } from "@/types/transaction";
+import { listSplitContacts } from "@/lib/splits/queries";
 
 export const metadata = { title: "Transactions · TrackFlow" };
 
@@ -55,6 +54,10 @@ function parseDate(value: string | undefined, endOfDay = false): Date | undefine
   return d;
 }
 
+function parseShow(value: string | undefined): "subscriptions" | "split" | "uncounted" | undefined {
+  return value === "subscriptions" || value === "split" || value === "uncounted" ? value : undefined;
+}
+
 function parsePage(value: string | undefined): number {
   const n = value ? Number.parseInt(value, 10) : 1;
   return Number.isFinite(n) && n > 0 ? n : 1;
@@ -79,32 +82,35 @@ export default async function TransactionsPage({
     search: getStr(params, "q"),
     type: parseType(getStr(params, "type")),
     category: getStr(params, "category"),
+    show: parseShow(getStr(params, "show")),
     from: getStr(params, "from"),
     to: getStr(params, "to"),
   };
 
   const page = parsePage(getStr(params, "page"));
-  const pageSize = 20;
 
   const queryInput = {
     userId: user.appUserId,
     search: filters.search,
     type: filters.type,
     category: filters.category,
+    show: filters.show,
     from: parseDate(filters.from),
     to: parseDate(filters.to, true),
   };
 
-  const [result, categories, stats] = await Promise.all([
-    listTransactions({ ...queryInput, page, pageSize }),
+  const [result, categories, stats, splitContacts] = await Promise.all([
+    listTransactions({ ...queryInput, page, pageSize: PAGE_SIZE }),
     listUserCategories(user.appUserId),
     getTransactionStats({ ...queryInput, baseCurrency: user.baseCurrency }),
+    listSplitContacts(user.appUserId).catch(() => [] as string[]),
   ]);
 
   const hasActiveFilters = Boolean(
     filters.search ||
       filters.type ||
       filters.category ||
+      filters.show ||
       filters.from ||
       filters.to
   );
@@ -121,6 +127,7 @@ export default async function TransactionsPage({
       q: filters.search,
       type: filters.type,
       category: filters.category,
+      show: filters.show,
       from: filters.from,
       to: filters.to,
       page: p > 1 ? String(p) : undefined,
@@ -172,27 +179,34 @@ export default async function TransactionsPage({
         />
       </section>
 
-      <TransactionsFilterBar
-        filters={filters}
-        categories={categories}
-        hasActiveFilters={hasActiveFilters}
-      />
+      {stats.notCounted.count > 0 && filters.show !== "uncounted" ? (
+        <p className="!mt-3 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
+          <EyeOff className="h-3.5 w-3.5" />
+          {stats.notCounted.count} {stats.notCounted.count === 1 ? "entry" : "entries"} worth{" "}
+          {formatCurrency(stats.notCounted.total, baseCurrency)} left out of these totals (transfers and store-wallet money).
+          <Link href="/dashboard/transactions?show=uncounted" className="font-medium text-brand-600 hover:underline dark:text-brand-300">
+            Show them
+          </Link>
+        </p>
+      ) : null}
 
       <TransactionsView
         items={result.items}
         baseCurrency={baseCurrency}
         categorySuggestions={categories}
         hasAnyTransactions={hasAnyTransactions}
+        splitContacts={splitContacts}
+        filters={filters}
+        total={result.total}
+        firstIndex={(result.page - 1) * result.pageSize + 1}
       />
 
-      {result.pageCount > 1 ? (
-        <Pagination
-          page={result.page}
-          pageCount={result.pageCount}
-          total={result.total}
-          hrefForPage={hrefForPage}
-        />
-      ) : null}
+      <Pager
+        page={result.page}
+        pageCount={result.pageCount}
+        total={result.total}
+        hrefFor={hrefForPage}
+      />
     </div>
   );
 }
@@ -231,124 +245,5 @@ function StatCard({
       </p>
       <p className={`mt-1 truncate text-xs font-medium ${toneClass}`}>{sub}</p>
     </div>
-  );
-}
-
-function Pagination({
-  page,
-  pageCount,
-  total,
-  hrefForPage,
-}: {
-  page: number;
-  pageCount: number;
-  total: number;
-  hrefForPage: (page: number) => string;
-}) {
-  const canPrev = page > 1;
-  const canNext = page < pageCount;
-  // Hide the jump-to-edge buttons when they'd be a no-op adjacent to Prev/Next
-  // (e.g. already on page 2 — "First" and "Previous" both go to page 1).
-  const showFirst = page > 2;
-  const showLast = page < pageCount - 1;
-
-  return (
-    <div className="flex flex-col items-stretch gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-slate-500 dark:text-slate-400">
-        Page <span className="font-semibold text-slate-800 dark:text-slate-200">{page}</span> of{" "}
-        <span className="font-semibold text-slate-800 dark:text-slate-200">{pageCount}</span>
-        <span className="hidden sm:inline"> · {total.toLocaleString()} total</span>
-      </p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <PagerLink
-          href={hrefForPage(1)}
-          disabled={!canPrev}
-          aria-label="Jump to first page"
-          iconOnly
-        >
-          <ChevronsLeft className="h-4 w-4" />
-          <span className="hidden md:inline">First</span>
-        </PagerLink>
-        <PagerLink
-          href={hrefForPage(page - 1)}
-          disabled={!canPrev}
-          aria-label="Previous page"
-        >
-          <ChevronLeft className="h-4 w-4 md:hidden" />
-          <span className="hidden md:inline">Previous</span>
-        </PagerLink>
-        {showFirst ? (
-          <span className="hidden px-1 text-slate-400 md:inline" aria-hidden>
-            …
-          </span>
-        ) : null}
-        <span
-          aria-current="page"
-          className="hidden rounded-lg bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 dark:bg-brand-950/50 dark:text-brand-300 md:inline"
-        >
-          {page}
-        </span>
-        {showLast ? (
-          <span className="hidden px-1 text-slate-400 md:inline" aria-hidden>
-            …
-          </span>
-        ) : null}
-        <PagerLink
-          href={hrefForPage(page + 1)}
-          disabled={!canNext}
-          aria-label="Next page"
-        >
-          <span className="hidden md:inline">Next</span>
-          <ChevronRight className="h-4 w-4 md:hidden" />
-        </PagerLink>
-        <PagerLink
-          href={hrefForPage(pageCount)}
-          disabled={!canNext}
-          aria-label="Jump to last page"
-          iconOnly
-        >
-          <span className="hidden md:inline">Last</span>
-          <ChevronsRight className="h-4 w-4" />
-        </PagerLink>
-      </div>
-    </div>
-  );
-}
-
-function PagerLink({
-  href,
-  disabled,
-  children,
-  "aria-label": ariaLabel,
-  iconOnly,
-}: {
-  href: string;
-  disabled?: boolean;
-  children: React.ReactNode;
-  "aria-label"?: string;
-  iconOnly?: boolean;
-}) {
-  const base =
-    "inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium transition";
-  const padding = iconOnly ? "md:px-2.5" : "";
-  if (disabled) {
-    return (
-      <span
-        aria-label={ariaLabel}
-        aria-disabled="true"
-        className={`${base} ${padding} cursor-not-allowed border-slate-200 text-slate-400 dark:border-slate-800 dark:text-slate-600`}
-      >
-        {children}
-      </span>
-    );
-  }
-  return (
-    <Link
-      href={href}
-      aria-label={ariaLabel}
-      className={`${base} ${padding} border-slate-200 text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-slate-700 dark:text-slate-200 dark:hover:border-brand-800 dark:hover:bg-brand-950/40 dark:hover:text-brand-200`}
-    >
-      {children}
-    </Link>
   );
 }

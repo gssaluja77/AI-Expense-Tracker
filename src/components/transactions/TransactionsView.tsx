@@ -12,6 +12,10 @@ import {
   Loader2,
   ScanText,
   Sparkles,
+  Mail,
+  Users,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
@@ -20,6 +24,9 @@ import type { TransactionListItem } from "@/lib/transactions/queries";
 import { TransactionFormDialog } from "./TransactionFormDialog";
 import { ReceiptScannerDialog } from "./ReceiptScannerDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { SplitDialog } from "./SplitDialog";
+import { CountingDialog } from "./CountingDialog";
+import { ActiveFilterChips, TransactionsSearchBar, type TransactionFilters } from "./TransactionsFilter";
 
 interface TransactionsViewProps {
   items: TransactionListItem[];
@@ -27,6 +34,14 @@ interface TransactionsViewProps {
   categorySuggestions: string[];
   /** True when *any* transaction exists for this user (not just this page). */
   hasAnyTransactions: boolean;
+  /** Friend names used in earlier splits (autocomplete). */
+  splitContacts?: string[];
+  /** Filters currently applied through the URL. */
+  filters: TransactionFilters;
+  /** Matching transactions across all pages. */
+  total: number;
+  /** 1-based position of the first row on this page. */
+  firstIndex: number;
 }
 
 type DialogState =
@@ -39,10 +54,16 @@ export function TransactionsView({
   baseCurrency,
   categorySuggestions,
   hasAnyTransactions,
+  splitContacts = [],
+  filters,
+  total,
+  firstIndex,
 }: TransactionsViewProps) {
   const router = useRouter();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [splitTarget, setSplitTarget] = useState<TransactionListItem | null>(null);
+  const [countingTarget, setCountingTarget] = useState<TransactionListItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<TransactionListItem | null>(
     null
@@ -98,11 +119,13 @@ export function TransactionsView({
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-5">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-5">
+        <div className="min-w-0">
           <h2 className="text-sm font-semibold">
             {items.length > 0
-              ? `Showing ${items.length} ${items.length === 1 ? "entry" : "entries"}`
+              ? total > items.length
+                ? `Showing ${firstIndex}–${firstIndex + items.length - 1} of ${total} entries`
+                : `Showing ${total} ${total === 1 ? "entry" : "entries"}`
               : "No entries"}
           </h2>
           {feedback ? (
@@ -110,6 +133,10 @@ export function TransactionsView({
               {feedback}
             </p>
           ) : null}
+        </div>
+        {/* Own row on small screens, between title and buttons on wide ones. */}
+        <div className="order-last w-full lg:order-none lg:mx-4 lg:w-auto lg:max-w-xl lg:flex-1">
+          <TransactionsSearchBar filters={filters} categories={categorySuggestions} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -133,6 +160,8 @@ export function TransactionsView({
         </div>
       </div>
 
+      <ActiveFilterChips filters={filters} />
+
       {isEmpty ? (
         <EmptyState
           hasAnyTransactions={hasAnyTransactions}
@@ -149,6 +178,8 @@ export function TransactionsView({
                   tx={t}
                   onEdit={() => setDialog({ mode: "edit", transaction: t })}
                   onDelete={() => requestDelete(t)}
+                  onSplit={() => setSplitTarget(t)}
+                  onCounting={() => setCountingTarget(t)}
                   disabled={pendingDelete && deletingId === t.id}
                 />
               </li>
@@ -175,6 +206,8 @@ export function TransactionsView({
                     tx={t}
                     onEdit={() => setDialog({ mode: "edit", transaction: t })}
                     onDelete={() => requestDelete(t)}
+                    onSplit={() => setSplitTarget(t)}
+                  onCounting={() => setCountingTarget(t)}
                     disabled={pendingDelete && deletingId === t.id}
                   />
                 ))}
@@ -183,6 +216,33 @@ export function TransactionsView({
           </div>
         </>
       )}
+
+      {countingTarget ? (
+        <CountingDialog
+          transaction={countingTarget}
+          onClose={() => setCountingTarget(null)}
+          onDone={(message) => {
+            setCountingTarget(null);
+            setFeedback(message);
+            router.refresh();
+            setTimeout(() => setFeedback(null), 3000);
+          }}
+        />
+      ) : null}
+
+      {splitTarget ? (
+        <SplitDialog
+          transaction={splitTarget}
+          contacts={splitContacts}
+          onClose={() => setSplitTarget(null)}
+          onSaved={() => {
+            setSplitTarget(null);
+            setFeedback("Split saved.");
+            router.refresh();
+            setTimeout(() => setFeedback(null), 2000);
+          }}
+        />
+      ) : null}
 
       <TransactionFormDialog
         open={dialog !== null}
@@ -233,11 +293,15 @@ function DesktopRow({
   tx,
   onEdit,
   onDelete,
+  onSplit,
+  onCounting,
   disabled,
 }: {
   tx: TransactionListItem;
   onEdit: () => void;
   onDelete: () => void;
+  onSplit: () => void;
+  onCounting: () => void;
   disabled: boolean;
 }) {
   return (
@@ -247,8 +311,10 @@ function DesktopRow({
       </td>
       <td className="max-w-xs px-3 py-3">
         <div className="flex flex-col">
-          <span className="truncate font-medium">
-            {tx.merchant || tx.description || tx.category}
+          <span className="flex items-center gap-1.5 truncate font-medium">
+            <span className="truncate">{tx.merchant || tx.description || tx.category}</span>
+            {tx.source === "email" ? <EmailBadge /> : null}
+            {tx.shared.isShared ? <SplitBadge owed={tx.shared.totalOwed} currency={tx.currency} /> : null}
           </span>
           {tx.merchant && tx.description ? (
             <span className="truncate text-xs text-slate-500 dark:text-slate-400">
@@ -263,7 +329,7 @@ function DesktopRow({
         </span>
       </td>
       <td className="px-3 py-3">
-        <TypeBadge type={tx.type} />
+        <TypeBadge type={tx.type} was={tx.uncounted?.was} isSelf={tx.paymentMethod === "self_transfer"} />
       </td>
       <td
         className={cn(
@@ -272,19 +338,30 @@ function DesktopRow({
             ? "text-emerald-600 dark:text-emerald-400"
             : tx.type === "expense"
               ? "text-slate-900 dark:text-slate-200"
-              : "text-slate-600 dark:text-slate-300"
+              : "text-slate-500 dark:text-slate-400"
         )}
       >
         <div className="flex flex-col items-end">
           <span>
-            {tx.type === "income" ? "+" : tx.type === "expense" ? "−" : ""}
+            {signOf(tx)}
             {formatCurrency(tx.amount, tx.currency)}
           </span>
           <BaseAmountHint tx={tx} />
+          <NotCountedHint tx={tx} />
         </div>
       </td>
       <td className="whitespace-nowrap px-5 py-3 text-right">
         <div className="inline-flex items-center gap-1">
+          {tx.type === "expense" ? (
+            <IconButton label={tx.shared.isShared ? "Edit split" : "Split with friends"} onClick={onSplit} disabled={disabled}>
+              <Users className={cn("h-4 w-4", tx.shared.isShared && "text-brand-600 dark:text-brand-300")} />
+            </IconButton>
+          ) : null}
+          {canToggleCounting(tx) ? (
+            <IconButton label={tx.uncounted ? "Count this again" : "Don't count this"} onClick={onCounting} disabled={disabled}>
+              {tx.uncounted ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            </IconButton>
+          ) : null}
           <IconButton label="Edit" onClick={onEdit} disabled={disabled}>
             <Pencil className="h-4 w-4" />
           </IconButton>
@@ -306,15 +383,68 @@ function DesktopRow({
   );
 }
 
+/** Store-wallet entries keep the direction of the money; plain transfers have none. */
+function signOf(tx: TransactionListItem): string {
+  const type = tx.uncounted?.was ?? tx.type;
+  return type === "income" ? "+" : type === "expense" ? "−" : "";
+}
+
+/** Transfers are changed by editing; a split has to be removed first. */
+function canToggleCounting(tx: TransactionListItem): boolean {
+  return Boolean(tx.uncounted) || (tx.type !== "transfer" && !tx.shared.isShared);
+}
+
+/** Everything of type "transfer" is in neither total. Say so on the row. */
+function NotCountedHint({ tx }: { tx: TransactionListItem }) {
+  if (tx.type !== "transfer") return null;
+  const why = tx.uncounted
+    ? "Kept in your history, but left out of totals, budgets and charts"
+    : "Moving your own money isn't spending or income, so it's left out of totals";
+  return (
+    <span title={why} className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+      <EyeOff className="h-3 w-3" />
+      Not counted
+    </span>
+  );
+}
+
+function SplitBadge({ owed, currency }: { owed: number; currency: string }) {
+  return (
+    <span
+      title={owed > 0 ? `${formatCurrency(owed, currency)} still owed to you` : "Split — all settled"}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
+    >
+      <Users className="h-3 w-3" />
+      {owed > 0 ? "Split" : "Settled"}
+    </span>
+  );
+}
+
+function EmailBadge() {
+  return (
+    <span
+      title="Imported automatically from Gmail"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950/50 dark:text-sky-300"
+    >
+      <Mail className="h-3 w-3" />
+      Email
+    </span>
+  );
+}
+
 function MobileRow({
   tx,
   onEdit,
   onDelete,
+  onSplit,
+  onCounting,
   disabled,
 }: {
   tx: TransactionListItem;
   onEdit: () => void;
   onDelete: () => void;
+  onSplit: () => void;
+  onCounting: () => void;
   disabled: boolean;
 }) {
   return (
@@ -330,6 +460,13 @@ function MobileRow({
             </p>
             <p className="truncate text-xs text-slate-500 dark:text-slate-400">
               {formatDate(tx.date)} · {tx.category}
+              {tx.paymentMethod === "self_transfer" ? " · self transfer" : ""}
+              {tx.source === "email" ? " · via email" : ""}
+              {tx.shared.isShared
+                ? tx.shared.totalOwed > 0
+                  ? ` · ${formatCurrency(tx.shared.totalOwed, tx.currency)} owed to you`
+                  : " · split, settled"
+                : ""}
             </p>
           </div>
           <div className="flex flex-col items-end">
@@ -338,13 +475,16 @@ function MobileRow({
                 "whitespace-nowrap text-sm font-semibold tabular-nums",
                 tx.type === "income"
                   ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-slate-900 dark:text-slate-200"
+                  : tx.type === "transfer"
+                    ? "text-slate-500 dark:text-slate-400"
+                    : "text-slate-900 dark:text-slate-200"
               )}
             >
-              {tx.type === "income" ? "+" : tx.type === "expense" ? "−" : ""}
+              {signOf(tx)}
               {formatCurrency(tx.amount, tx.currency)}
             </p>
             <BaseAmountHint tx={tx} />
+            <NotCountedHint tx={tx} />
           </div>
         </div>
         <div className="mt-2 flex items-center gap-2">
@@ -356,6 +496,28 @@ function MobileRow({
           >
             <Pencil className="h-3.5 w-3.5" /> Edit
           </button>
+          {canToggleCounting(tx) ? (
+            <button
+              type="button"
+              onClick={onCounting}
+              disabled={disabled}
+              aria-label={tx.uncounted ? "Count this again" : "Don't count this"}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              {tx.uncounted ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              {tx.uncounted ? "Count" : "Don't count"}
+            </button>
+          ) : null}
+          {tx.type === "expense" ? (
+            <button
+              type="button"
+              onClick={onSplit}
+              disabled={disabled}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Users className="h-3.5 w-3.5" /> {tx.shared.isShared ? "Edit split" : "Split"}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onDelete}
@@ -375,7 +537,15 @@ function MobileRow({
   );
 }
 
-function TypeBadge({ type }: { type: TransactionListItem["type"] }) {
+function TypeBadge({
+  type,
+  was,
+  isSelf,
+}: {
+  type: TransactionListItem["type"];
+  was?: "expense" | "income";
+  isSelf?: boolean;
+}) {
   const map = {
     expense: {
       label: "Expense",
@@ -394,11 +564,11 @@ function TypeBadge({ type }: { type: TransactionListItem["type"] }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+        "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium",
         meta.cls
       )}
     >
-      {meta.label}
+      {isSelf ? "Self transfer" : was ? map[was].label : meta.label}
     </span>
   );
 }
@@ -483,11 +653,11 @@ function EmptyState({
         <Sparkles className="h-6 w-6" />
       </div>
       <p className="mt-4 text-base font-semibold">
-        {hasAnyTransactions ? "No results match your filters" : "No transactions yet"}
+        {hasAnyTransactions ? "No matching transactions" : "No transactions yet"}
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-400">
         {hasAnyTransactions
-          ? "Try clearing a filter or broadening the date range."
+          ? "Try another search, clear a filter or widen the date range."
           : "Start by adding your first expense, income, or transfer. You can also snap a receipt and we'll fill in the details for you."}
       </p>
       {!hasAnyTransactions ? (

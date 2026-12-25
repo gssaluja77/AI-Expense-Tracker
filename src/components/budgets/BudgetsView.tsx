@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, PiggyBank, Plus } from "lucide-react";
 import type { BudgetSummary } from "@/lib/budgets/queries";
+import { usePagedList } from "@/lib/hooks/usePagedList";
+import { Pager } from "@/components/ui/Pager";
 import { BudgetCard } from "./BudgetCard";
 import { BudgetFormDialog } from "./BudgetFormDialog";
 import { formatMoney } from "./constants";
@@ -36,6 +38,9 @@ export function BudgetsView({ budgets, defaultCurrency }: BudgetsViewProps) {
     );
     return { active, archived, totals };
   }, [budgets]);
+
+  const activePage = usePagedList(active);
+  const archivedPage = usePagedList(archived);
 
   const overall = totals.limit > 0 ? totals.spent / totals.limit : 0;
   const overallPercent = Math.min(100, Math.round(overall * 100));
@@ -114,11 +119,14 @@ export function BudgetsView({ budgets, defaultCurrency }: BudgetsViewProps) {
       {active.length === 0 ? (
         <EmptyState onCreate={openCreate} />
       ) : (
-        <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {active.map((b) => (
-            <BudgetCard key={b.id} budget={b} onEdit={openEdit} />
-          ))}
-        </section>
+        <>
+          <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {activePage.visible.map((b) => (
+              <BudgetCard key={b.id} budget={b} onEdit={openEdit} />
+            ))}
+          </section>
+          <Pager className="mt-4" {...activePage.pager} />
+        </>
       )}
 
       {archived.length > 0 ? (
@@ -136,11 +144,14 @@ export function BudgetsView({ budgets, defaultCurrency }: BudgetsViewProps) {
             Archived ({archived.length})
           </button>
           {showArchived ? (
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {archived.map((b) => (
-                <BudgetCard key={b.id} budget={b} onEdit={openEdit} />
-              ))}
-            </div>
+            <>
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {archivedPage.visible.map((b) => (
+                  <BudgetCard key={b.id} budget={b} onEdit={openEdit} />
+                ))}
+              </div>
+              <Pager className="mt-4" {...archivedPage.pager} />
+            </>
           ) : null}
         </section>
       ) : null}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { X, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toDateInputValue } from "@/lib/utils/format";
@@ -14,18 +14,16 @@ import {
   SUPPORTED_CURRENCIES,
   normalizeCurrency,
 } from "@/lib/constants/currencies";
+import {
+  PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
+  SELF_TRANSFER_HINT,
+  TRANSFER_CATEGORY,
+  needsTransferCategory,
+} from "@/lib/constants/payment-methods";
 
 type PaymentMethod = NonNullable<TransactionListItem["paymentMethod"]>;
 type TxType = TransactionListItem["type"];
-
-const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
-  { value: "cash", label: "Cash" },
-  { value: "card", label: "Card" },
-  { value: "upi", label: "UPI" },
-  { value: "bank", label: "Bank transfer" },
-  { value: "wallet", label: "Wallet" },
-  { value: "other", label: "Other" },
-];
 
 interface TransactionFormDialogProps {
   open: boolean;
@@ -37,8 +35,12 @@ interface TransactionFormDialogProps {
   categorySuggestions: string[];
 }
 
-export function TransactionFormDialog({
-  open,
+/** Mounted fresh each time it opens, so no state leaks between transactions. */
+export function TransactionFormDialog(props: TransactionFormDialogProps) {
+  return props.open ? <TransactionFormDialogBody {...props} /> : null;
+}
+
+function TransactionFormDialogBody({
   onClose,
   onSaved,
   transaction,
@@ -49,24 +51,32 @@ export function TransactionFormDialog({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [pending, startTransition] = useTransition();
+  const [type, setType] = useState<TxType>(transaction?.type ?? "expense");
+  const [method, setMethod] = useState<PaymentMethod | "">(transaction?.paymentMethod ?? "");
+  const categoryRef = useRef<HTMLInputElement>(null);
+
+  // A self transfer is always a transfer, so the two fields move together.
+  const changeMethod = (next: PaymentMethod | "") => {
+    setMethod(next);
+    if (next !== "self_transfer") return;
+    setType("transfer");
+    const category = categoryRef.current;
+    if (category && needsTransferCategory(category.value)) category.value = TRANSFER_CATEGORY;
+  };
+  const changeType = (next: TxType) => {
+    setType(next);
+    if (next !== "transfer" && method === "self_transfer") setMethod("");
+  };
 
   useEffect(() => {
-    if (!open) {
-      setError(null);
-      setFieldErrors({});
-      return;
-    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !pending) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, pending, onClose]);
-
-  if (!open) return null;
+  }, [pending, onClose]);
 
   const defaults = {
-    type: (transaction?.type ?? "expense") as TxType,
     amount: transaction?.amount?.toString() ?? "",
     currency: normalizeCurrency(
       transaction?.currency ?? baseCurrency,
@@ -78,7 +88,6 @@ export function TransactionFormDialog({
     notes: transaction?.notes ?? "",
     tags: (transaction?.tags ?? []).join(", "),
     date: toDateInputValue(transaction?.date ?? new Date()),
-    paymentMethod: transaction?.paymentMethod ?? "",
   };
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -133,7 +142,7 @@ export function TransactionFormDialog({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
-          <TypeSelector defaultValue={defaults.type} />
+          <TypeSelector value={type} onChange={changeType} />
 
           <div className="grid grid-cols-3 gap-3">
             <Field
@@ -171,6 +180,7 @@ export function TransactionFormDialog({
 
           <Field label="Category" error={fieldErrors.category?.[0]}>
             <input
+              ref={categoryRef}
               name="category"
               list="tx-categories"
               required
@@ -210,16 +220,21 @@ export function TransactionFormDialog({
             </Field>
           </div>
 
-          <Field label="Payment method" error={fieldErrors.paymentMethod?.[0]}>
+          <Field
+            label="Payment method"
+            hint={method === "self_transfer" ? SELF_TRANSFER_HINT : undefined}
+            error={fieldErrors.paymentMethod?.[0]}
+          >
             <select
               name="paymentMethod"
-              defaultValue={defaults.paymentMethod}
+              value={method}
+              onChange={(e) => changeMethod(e.target.value as PaymentMethod | "")}
               className={inputClass(!!fieldErrors.paymentMethod)}
             >
               <option value="">—</option>
               {PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
+                <option key={m} value={m}>
+                  {PAYMENT_METHOD_LABELS[m]}
                 </option>
               ))}
             </select>
@@ -305,8 +320,7 @@ const DEFAULT_CATEGORIES = [
   "Uncategorized",
 ];
 
-function TypeSelector({ defaultValue }: { defaultValue: TxType }) {
-  const [value, setValue] = useState<TxType>(defaultValue);
+function TypeSelector({ value, onChange }: { value: TxType; onChange: (type: TxType) => void }) {
   const options: { value: TxType; label: string }[] = [
     { value: "expense", label: "Expense" },
     { value: "income", label: "Income" },
@@ -320,7 +334,7 @@ function TypeSelector({ defaultValue }: { defaultValue: TxType }) {
           <button
             key={opt.value}
             type="button"
-            onClick={() => setValue(opt.value)}
+            onClick={() => onChange(opt.value)}
             className={cn(
               "rounded-lg px-3 py-1.5 transition",
               value === opt.value

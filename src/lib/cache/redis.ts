@@ -97,7 +97,7 @@ export const CACHE_TTL = {
  * `src/lib/fx/rates.ts`, so there's no key for them here.
  */
 export const cacheKey = {
-  userProfile: (userId: string) => `user:${userId}:profile:v2`,
+  userProfile: (userId: string) => `user:${userId}:profile:v4`,
   dashboard: (userId: string) => `user:${userId}:dashboard`,
   categoryTotals: (userId: string, month: string) =>
     `user:${userId}:cat-totals:${month}`,

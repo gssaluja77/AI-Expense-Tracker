@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { streamText, convertToCoreMessages, type Message } from "ai";
-import { createOpenAI } from "@ai-sdk/openai";
+import { AI_NOT_CONFIGURED_MESSAGE, getModel, isAiConfigured, isQuotaError } from "@/lib/ai/model";
 import { getCurrentUser } from "@/lib/auth/session";
 import { createChatTools } from "@/lib/ai/tools";
 import {
@@ -13,14 +13,6 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * Which Gemini model to use. Override via env so you can switch between
- * free tier (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`)
- * and paid / higher quota tiers without a code change.
- */
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "google/gemini-2.0-flash-001";
-const GEMINI_API_KEY = process.env.OPENROUTER_API_KEY;
 
 /**
  * `POST /api/chat` — streams a Gemini 2.0 Flash response grounded in the
@@ -37,11 +29,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (!GEMINI_API_KEY) {
+  if (!isAiConfigured()) {
     return NextResponse.json(
-      {
-        error: "OPENROUTER_API_KEY is not configured on the server.",
-      },
+      { error: AI_NOT_CONFIGURED_MESSAGE },
       { status: 503 }
     );
   }
@@ -70,29 +60,27 @@ export async function POST(req: Request) {
     `Today is ${today}. The user's base currency is ${user.baseCurrency}; all monetary values you receive from tools are already in that currency.`,
     ``,
     `TOOLS`,
-    `- Read tools: "queryTransactions", "summarizeSpending", "getBudgetStatus", "getSpendingTotals", "convertCurrency".`,
+    `- Read tools: "queryTransactions", "summarizeSpending", "getBudgetStatus", "getSpendingTotals", "listSubscriptions", "getSplitBalances", "convertCurrency".`,
     `- Write tool:  "proposeTransaction" — drafts a NEW transaction that the user must confirm in the UI.`,
     ``,
     `GUIDELINES`,
     `- Always ground numeric claims in data returned by tools. If a question needs data, call a tool; never guess amounts.`,
-    `- All transaction and budget tools return monetary values in the user's base currency (${user.baseCurrency}). When the user asks for another currency (e.g. USD), call "convertCurrency" with the base-currency amount you already have — do not invent exchange rates.`,
+    `- All transaction and budget tools return monetary values in the user's base currency (${user.baseCurrency}). When the user asks for another currency (INR, USD or EUR), call "convertCurrency" with the base-currency amount you already have — do not invent exchange rates.`,
     `- Prefer "summarizeSpending" / "getSpendingTotals" for aggregates; use "queryTransactions" only when the user wants specific rows.`,
+    `- To leave something out ("without rent", "excluding Steam"), pass excludeMerchants / excludeCategories / excludePaymentMethods to the tool. NEVER subtract or add up amounts yourself: call the tool again with other filters, and quote its totals.`,
+    `- Self transfers and money inside store wallets (e.g. Steam Community Market sales, which never become cash) are not income or spending; tools already leave them out. To answer questions about them, use "summarizeSpending" or "queryTransactions" with onlyNotCounted: true AND the source in merchants (e.g. merchants: ["Steam"]), and say that this money is not counted in the totals.`,
+    `- Say which filters and dates an answer is based on when the user asked to include or exclude something.`,
     `- Infer date ranges from phrases like "last month", "this week", "in 2025" and pass explicit ISO dates to tools.`,
     `- When the user asks to add / log / record / save a new expense, income, or transfer — ALWAYS call "proposeTransaction" with your best extraction, and then STOP. Do not announce success; the user must review the draft card the UI will render, and the tool result will tell you whether they confirmed or cancelled.`,
     `- After a confirmed save, reply with a brief one-line confirmation. After a cancelled save, acknowledge and offer to tweak it.`,
-    `- Present money with the correct symbol for the currency you are showing (base ${user.baseCurrency}, or INR/USD after convertCurrency) and sensible thousands separators.`,
+    `- Present money with the correct symbol for the currency you are showing (base ${user.baseCurrency}, or INR/USD/EUR after convertCurrency) and sensible thousands separators.`,
     `- Be concise. Use short paragraphs and Markdown bullets / tables when helpful. Bold key numbers.`,
     `- If the user has no matching data, say so plainly and suggest what they could log to get answers next time.`,
     `- Never invent transactions, budgets, or categories in read-only answers. Never claim to have emailed / exported anything — you only have the listed tools.`,
   ].join("\n");
 
-  const openrouter = createOpenAI({
-    baseURL: "https://openrouter.ai/api/v1",
-    apiKey: GEMINI_API_KEY,
-  });
-
   const result = streamText({
-    model: openrouter(GEMINI_MODEL),
+    model: getModel(),
     system,
     messages: convertToCoreMessages(messages),
     tools,
@@ -105,12 +93,11 @@ export async function POST(req: Request) {
       // eslint-disable-next-line no-console
       console.error("[api/chat] stream error", error);
       const message = error instanceof Error ? error.message : String(error);
-      if (/quota|rate[_ -]?limit|429/i.test(message)) {
+      if (isQuotaError(error)) {
         return (
-          `Gemini quota exceeded for model "${GEMINI_MODEL}". ` +
-          `Set GEMINI_MODEL in your .env to a model your key has access to ` +
-          `(e.g. "gemini-2.5-flash-lite") or enable billing on the Google ` +
-          `AI Studio project for this key.`
+          "All free AI models are busy or out of quota right now. Try again in a " +
+          "minute — or add another free key (GOOGLE_GENERATIVE_AI_API_KEY / " +
+          "OPENROUTER_API_KEY) for more fallbacks."
         );
       }
       return message || "Something went wrong while generating a response.";

@@ -12,6 +12,8 @@ export type PaymentMethod =
   | "upi"
   | "bank"
   | "wallet"
+  /** Between the user's own accounts. See lib/constants/payment-methods. */
+  | "self_transfer"
   | "other";
 
 export type TransactionSource =
@@ -19,7 +21,8 @@ export type TransactionSource =
   | "nlp"
   | "ocr"
   | "import"
-  | "recurring";
+  | "recurring"
+  | "email";
 
 export type RecurrenceFrequency =
   | "daily"

@@ -238,7 +238,7 @@ export function ChatView({
 
   return (
     <div
-      className="relative mx-auto flex h-[calc(100dvh-10rem)] w-full max-w-5xl flex-col gap-0 md:h-[calc(100dvh-6rem)] md:flex-row md:gap-4"
+      className="relative mx-auto flex h-[calc(100dvh-10rem-var(--review-banner,0px))] w-full max-w-5xl flex-col gap-0 md:h-[calc(100dvh-6rem-var(--review-banner,0px))] md:flex-row md:gap-4"
     >
       {/* Mobile: dim background when history drawer is open */}
       {mobileHistoryOpen ? (

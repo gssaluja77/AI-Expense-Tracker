@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "TrackFlow privacy policy — how we collect, use, and protect your data.",
 };
 
-const LAST_UPDATED = "April 29, 2026";
+const LAST_UPDATED = "December 25, 2026";
 const APP_NAME = "TrackFlow";
 const CONTACT_EMAIL = "support@trackflow.app";
 
@@ -55,6 +55,16 @@ export default function PrivacyPage() {
               are not stored permanently on our servers.
             </li>
             <li>
+              <strong>Push notification subscriptions</strong> — if you enable
+              notifications, your browser&rsquo;s push endpoint and keys, so
+              we can send you alerts. Turn them off any time in Settings.
+            </li>
+            <li>
+              <strong>Split details</strong> — names (and amounts) of people
+              you split expenses with, as you type them, and a phone number if you add one. We never
+              contact them: reminders are sent by you, from your own apps.
+            </li>
+            <li>
               <strong>Usage data</strong> — basic interaction logs used to
               operate and improve the service (e.g. error traces).
             </li>
@@ -70,12 +80,67 @@ export default function PrivacyPage() {
               (via Google Gemini API) and conversational queries over your own
               data.
             </li>
+            <li>
+              If you connect Gmail, to find transaction emails (card and UPI
+              alerts, receipts, subscription renewals) and turn them into
+              expense entries.
+            </li>
             <li>To calculate spending summaries, budget progress, and trends.</li>
             <li>To improve the reliability and performance of the service.</li>
           </ul>
           <p className="mt-3">
             We do not sell, rent, or share your personal or financial data with
             third parties for advertising or marketing purposes.
+          </p>
+        </Section>
+
+        <Section title="3a. Gmail Data">
+          <p>
+            Connecting Gmail is optional. When you connect it, {APP_NAME}{" "}
+            requests the read-only <code>gmail.readonly</code> permission and:
+          </p>
+          <ul className="mt-3 list-disc space-y-2 pl-5">
+            <li>
+              searches only for emails that look like payments (debit alerts,
+              receipts, invoices, renewals) and reads those to extract the
+              amount, merchant, date and payment method;
+            </li>
+            <li>
+              may send the text of those emails to the AI provider configured
+              for this deployment (Google Gemini) solely to extract that data;
+            </li>
+            <li>
+              stores the resulting transactions plus each processed email&rsquo;s
+              sender, subject, date and a short snippet — never full emails or
+              attachments;
+            </li>
+            <li>
+              never sends, deletes, or modifies your email, and never uses Gmail
+              data for advertising, profiling, or training AI models.
+            </li>
+          </ul>
+          <p className="mt-3">
+            {APP_NAME}&rsquo;s use of information received from Google APIs
+            adheres to the{" "}
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand-600 underline dark:text-brand-400"
+            >
+              Google API Services User Data Policy
+            </a>
+            , including the Limited Use requirements. You can disconnect Gmail
+            in Settings at any time, which revokes access immediately, or at{" "}
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand-600 underline dark:text-brand-400"
+            >
+              myaccount.google.com/permissions
+            </a>
+            .
           </p>
         </Section>
 

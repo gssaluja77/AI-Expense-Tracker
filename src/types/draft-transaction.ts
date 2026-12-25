@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_METHODS } from "@/lib/constants/payment-methods";
 import type { PaymentMethod, TransactionType } from "@/types/transaction";
 
 /**
@@ -54,8 +55,10 @@ export const DraftTransactionSchema = z.object({
       "ISO-8601 date the transaction occurred. If a receipt has no date, use today."
     ),
   paymentMethod: z
-    .enum(["cash", "card", "upi", "bank", "wallet", "other"])
-    .describe("Inferred payment method.")
+    .enum(PAYMENT_METHODS)
+    .describe(
+      "Inferred payment method. 'self_transfer' only when the user moved money between their OWN accounts."
+    )
     .optional(),
   tags: z
     .array(z.string())
@@ -78,7 +81,7 @@ export const DraftTransactionSchema = z.object({
 export type DraftTransaction = z.infer<typeof DraftTransactionSchema>;
 export type DraftTransactionItem = z.infer<typeof DraftTransactionItemSchema>;
 
-export type DraftSource = "nlp" | "ocr" | "manual";
+export type DraftSource = "nlp" | "ocr" | "manual" | "email";
 
 /**
  * Validated shape handed to `createTransactionFromDraftAction`. Differs

@@ -10,52 +10,81 @@ import {
   type ReactNode,
 } from "react";
 
-type Theme = "light" | "dark";
+/** What the user picked. "system" follows the device setting, live. */
+export type ThemePreference = "light" | "dark" | "system";
+type ResolvedTheme = "light" | "dark";
 
 interface ThemeContextValue {
-  theme: Theme;
-  setTheme: (t: Theme) => void;
-  toggleTheme: () => void;
+  preference: ThemePreference;
+  setPreference: (p: ThemePreference) => void;
 }
 
 const STORAGE_KEY = "trackflow-theme";
+const DARK_QUERY = "(prefers-color-scheme: dark)";
 const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+function parsePreference(value: string | null): ThemePreference {
+  return value === "light" || value === "dark" ? value : "system";
+}
+
+function readPreference(): ThemePreference {
+  try {
+    return parsePreference(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return "system";
+  }
+}
+
+function applyTheme(theme: ResolvedTheme) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", theme === "dark");
+  root.style.colorScheme = theme;
+}
 
 /**
  * Tiny client-side theme provider. The initial theme class is applied by
  * an inline script in <head> (see src/app/layout.tsx) so there is no
- * flash-of-wrong-theme on first paint.
+ * flash-of-wrong-theme on first paint. Keep the two in agreement.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("dark");
+  // null until mounted: the server can't know the stored preference.
+  const [preference, setPreferenceState] = useState<ThemePreference | null>(null);
 
-  // Sync in-memory state with whatever the boot script decided.
   useEffect(() => {
-    const initial: Theme = document.documentElement.classList.contains("dark")
-      ? "dark"
-      : "light";
-    setThemeState(initial);
+    setPreferenceState(readPreference());
+    // Keep other open tabs in step.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY || e.key === null) setPreferenceState(readPreference());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const setTheme = useCallback((t: Theme) => {
-    setThemeState(t);
-    const root = document.documentElement;
-    root.classList.toggle("dark", t === "dark");
-    root.style.colorScheme = t;
+  useEffect(() => {
+    if (preference === null) return;
+    if (preference !== "system") {
+      applyTheme(preference);
+      return;
+    }
+    const media = window.matchMedia(DARK_QUERY);
+    const sync = () => applyTheme(media.matches ? "dark" : "light");
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, [preference]);
+
+  const setPreference = useCallback((p: ThemePreference) => {
+    setPreferenceState(p);
     try {
-      localStorage.setItem(STORAGE_KEY, t);
+      localStorage.setItem(STORAGE_KEY, p);
     } catch {
       /* ignore quota / privacy errors */
     }
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme(theme === "dark" ? "light" : "dark");
-  }, [theme, setTheme]);
-
   const value = useMemo(
-    () => ({ theme, setTheme, toggleTheme }),
-    [theme, setTheme, toggleTheme]
+    () => ({ preference: preference ?? "system", setPreference }),
+    [preference, setPreference]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

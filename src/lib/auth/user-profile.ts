@@ -43,10 +43,12 @@ export interface CachedUserProfile {
   baseCurrency: string;
   locale: string;
   timeZone: string;
+  upiId: string | null;
   preferences: {
     notifyOnSubscriptionDetected: boolean;
     notifyOnBudgetExceeded: boolean;
     notifyOnPredictedBill: boolean;
+    notifyOnEmailImport: boolean;
     aiSuggestionsEnabled: boolean;
   };
 }
@@ -153,6 +155,13 @@ async function loadOrCreateProfile(
     baseCurrency: doc!.baseCurrency,
     locale: doc!.locale,
     timeZone: doc!.timeZone,
-    preferences: { ...doc!.preferences },
+    upiId: doc!.upiId ?? null,
+    preferences: {
+      notifyOnSubscriptionDetected: doc!.preferences?.notifyOnSubscriptionDetected ?? true,
+      notifyOnBudgetExceeded: doc!.preferences?.notifyOnBudgetExceeded ?? true,
+      notifyOnPredictedBill: doc!.preferences?.notifyOnPredictedBill ?? true,
+      notifyOnEmailImport: doc!.preferences?.notifyOnEmailImport ?? true,
+      aiSuggestionsEnabled: doc!.preferences?.aiSuggestionsEnabled ?? true,
+    },
   };
 }

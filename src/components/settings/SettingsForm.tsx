@@ -6,13 +6,15 @@ import {
   User as UserIcon,
   Globe,
   Bell,
-  Mail,
   LogOut,
   Check,
   AlertCircle,
-  ChevronRight,
+  Download,
+  Palette,
+  HandCoins,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { ThemePicker } from "@/components/ThemeToggle";
 import { SUPPORTED_CURRENCIES } from "@/lib/constants/currencies";
 import { saveSettingsAction, type SettingsActionState } from "@/actions/settings";
 import { signOutAction } from "@/actions/auth";
@@ -56,14 +58,6 @@ function Label({ children, sub }: { children: React.ReactNode; sub?: string }) {
       <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{children}</p>
       {sub && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-500">{sub}</p>}
     </div>
-  );
-}
-
-function ComingSoonBadge() {
-  return (
-    <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-900/20 dark:text-amber-400 dark:ring-amber-500/20">
-      Coming soon
-    </span>
   );
 }
 
@@ -146,7 +140,17 @@ const TIMEZONES = [
 
 /* ── main form ────────────────────────────────────────────────── */
 
-export function SettingsForm({ user }: { user: CachedUserProfile }) {
+export function SettingsForm({
+  user,
+  extraSections,
+  pushRow,
+}: {
+  user: CachedUserProfile;
+  /** Rendered between the preferences form and the account section. */
+  extraSections?: React.ReactNode;
+  /** "Enable push on this device" row, shown at the top of Notifications. */
+  pushRow?: React.ReactNode;
+}) {
   const [state, formAction, pending] = useActionState<SettingsActionState, FormData>(
     saveSettingsAction,
     {}
@@ -157,6 +161,7 @@ export function SettingsForm({ user }: { user: CachedUserProfile }) {
     user.preferences.notifyOnSubscriptionDetected
   );
   const [notifBill, setNotifBill] = useState(user.preferences.notifyOnPredictedBill);
+  const [notifEmail, setNotifEmail] = useState(user.preferences.notifyOnEmailImport ?? true);
 
   const feedbackRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -218,6 +223,14 @@ export function SettingsForm({ user }: { user: CachedUserProfile }) {
         </Row>
       </SectionCard>
 
+      {/* ── Appearance (saved on this device, applies immediately) ── */}
+      <SectionCard icon={Palette} title="Appearance">
+        <Row className="flex-wrap">
+          <Label sub="System follows your device setting. Saved on this device.">Theme</Label>
+          <ThemePicker />
+        </Row>
+      </SectionCard>
+
       {/* ── Currency & Locale ── */}
       <SectionCard icon={Globe} title="Currency & Locale">
         <Row>
@@ -244,8 +257,25 @@ export function SettingsForm({ user }: { user: CachedUserProfile }) {
         </Row>
       </SectionCard>
 
+      {/* ── Getting paid back ── */}
+      <SectionCard icon={HandCoins} title="Splits">
+        <Row className="flex-wrap">
+          <Label sub="Added to the reminders you send friends, so they know where to pay">Your UPI ID</Label>
+          <input
+            name="upiId"
+            defaultValue={user.upiId ?? ""}
+            placeholder="name@bank"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:w-56"
+          />
+        </Row>
+      </SectionCard>
+
       {/* ── Notifications ── */}
       <SectionCard icon={Bell} title="Notifications">
+        {pushRow}
         <Row>
           <Label sub="Alert when a budget envelope reaches or exceeds its limit">
             Budget exceeded
@@ -263,23 +293,16 @@ export function SettingsForm({ user }: { user: CachedUserProfile }) {
           />
         </Row>
         <Row>
-          <Label sub="Alert a few days before a predicted bill is due">
+          <Label sub="Reminder 3 days before a subscription or bill renews">
             Predicted bill alert
           </Label>
           <Toggle name="notifyOnPredictedBill" checked={notifBill} onChange={setNotifBill} />
         </Row>
-      </SectionCard>
-
-      {/* ── Connected accounts ── */}
-      <SectionCard icon={Mail} title="Connected Accounts">
         <Row>
-          <Label sub="Auto-import expense receipts directly from your inbox">
-            Connect Gmail
+          <Label sub="Summary when new expenses are imported from Gmail">
+            Gmail imports
           </Label>
-          <div className="flex items-center gap-3">
-            <ComingSoonBadge />
-            <ChevronRight className="h-4 w-4 text-slate-300 dark:text-slate-600" />
-          </div>
+          <Toggle name="notifyOnEmailImport" checked={notifEmail} onChange={setNotifEmail} />
         </Row>
       </SectionCard>
 
@@ -294,6 +317,31 @@ export function SettingsForm({ user }: { user: CachedUserProfile }) {
         </button>
       </div>
     </form>
+
+    {extraSections}
+
+    {/* ── Data export ── */}
+    <SectionCard icon={Download} title="Your data">
+      <Row>
+        <Label sub="Download every transaction — open in Excel, Google Sheets, or another app">
+          Export transactions
+        </Label>
+        <div className="flex gap-2">
+          <a
+            href="/api/export?format=csv"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            CSV
+          </a>
+          <a
+            href="/api/export?format=json"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            JSON
+          </a>
+        </div>
+      </Row>
+    </SectionCard>
 
     {/* ── Account / sign-out — must be OUTSIDE the settings <form> ── */}
     <SectionCard icon={LogOut} title="Account">
