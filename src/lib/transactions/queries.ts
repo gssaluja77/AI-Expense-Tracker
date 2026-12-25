@@ -2,6 +2,7 @@ import "server-only";
 
 import { Types, type FilterQuery } from "mongoose";
 import { connectToDatabase } from "@/lib/db/mongodb";
+import { clampPage } from "@/lib/utils/paging";
 import { Transaction, type ITransaction } from "@/models/Transaction";
 import type {
   PaymentMethod,
@@ -20,6 +21,8 @@ export interface ListTransactionsInput {
   type?: TransactionType;
   category?: string;
   search?: string;
+  /** "subscriptions" = recurring only, "split" = shared only, "uncounted" = left out of totals. */
+  show?: "subscriptions" | "split" | "uncounted";
   from?: Date;
   to?: Date;
   page?: number;
@@ -29,6 +32,8 @@ export interface ListTransactionsInput {
 export interface TransactionListItem {
   id: string;
   type: TransactionType;
+  /** Left out of totals on purpose; `was` is what it really is. */
+  uncounted?: { was: "expense" | "income" };
   amount: number;
   currency: string;
   baseAmount: number;
@@ -43,7 +48,11 @@ export interface TransactionListItem {
   paymentMethod?: PaymentMethod;
   source: TransactionSource;
   isRecurring: boolean;
-  shared: { isShared: boolean };
+  shared: {
+    isShared: boolean;
+    splits: { key: string; name: string; share: number; settled: boolean }[];
+    totalOwed: number;
+  };
 }
 
 export interface ListTransactionsResult {
@@ -65,6 +74,13 @@ function buildFilter(input: ListTransactionsInput): FilterQuery<ITransaction> {
 
   if (input.type) filter.type = input.type;
   if (input.category) filter.category = input.category;
+  if (input.show === "subscriptions") {
+    filter.$and = [{ $or: [{ isRecurring: true }, { subscription: { $exists: true } }] }];
+  } else if (input.show === "split") {
+    filter["shared.isShared"] = true;
+  } else if (input.show === "uncounted") {
+    filter.type = "transfer";
+  }
 
   if (input.from || input.to) {
     filter.date = {};
@@ -87,6 +103,19 @@ function buildFilter(input: ListTransactionsInput): FilterQuery<ITransaction> {
   return filter;
 }
 
+function serializeShared(shared: ITransaction["shared"] | undefined): TransactionListItem["shared"] {
+  return {
+    isShared: !!shared?.isShared,
+    splits: (shared?.splits ?? []).map((sp) => ({
+      key: sp.userId,
+      name: sp.name ?? sp.userId.replace(/^contact:/, ""),
+      share: sp.share,
+      settled: !!sp.settled,
+    })),
+    totalOwed: shared?.totalOwed ?? 0,
+  };
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -96,7 +125,6 @@ export async function listTransactions(
 ): Promise<ListTransactionsResult> {
   await connectToDatabase();
 
-  const page = Math.max(1, input.page ?? 1);
   const pageSize = Math.min(
     MAX_PAGE_SIZE,
     Math.max(1, input.pageSize ?? DEFAULT_PAGE_SIZE)
@@ -104,18 +132,19 @@ export async function listTransactions(
 
   const filter = buildFilter(input);
 
-  const [total, docs] = await Promise.all([
-    Transaction.countDocuments(filter),
-    Transaction.find(filter)
-      .sort({ date: -1, _id: -1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
-      .lean(),
-  ]);
+  const total = await Transaction.countDocuments(filter);
+  // Deleting the last row of the last page must not leave an empty page.
+  const page = clampPage(input.page ?? 1, total, pageSize);
+  const docs = await Transaction.find(filter)
+    .sort({ date: -1, _id: -1 })
+    .skip((page - 1) * pageSize)
+    .limit(pageSize)
+    .lean();
 
   const items: TransactionListItem[] = docs.map((doc) => ({
     id: doc._id.toString(),
     type: doc.type,
+    uncounted: doc.uncounted ? { was: doc.uncounted.was } : undefined,
     amount: doc.amount,
     currency: doc.currency,
     baseAmount: doc.baseAmount,
@@ -130,7 +159,7 @@ export async function listTransactions(
     paymentMethod: doc.paymentMethod ?? undefined,
     source: doc.source,
     isRecurring: !!doc.isRecurring,
-    shared: { isShared: !!doc.shared?.isShared },
+    shared: serializeShared(doc.shared),
   }));
 
   return {
@@ -160,6 +189,7 @@ export async function getTransactionById(
   return {
     id: doc._id.toString(),
     type: doc.type,
+    uncounted: doc.uncounted ? { was: doc.uncounted.was } : undefined,
     amount: doc.amount,
     currency: doc.currency,
     baseAmount: doc.baseAmount,
@@ -174,11 +204,13 @@ export async function getTransactionById(
     paymentMethod: doc.paymentMethod ?? undefined,
     source: doc.source,
     isRecurring: !!doc.isRecurring,
-    shared: { isShared: !!doc.shared?.isShared },
+    shared: serializeShared(doc.shared),
   };
 }
 
 export interface TransactionStats {
+  /** Transfers and store-wallet money: listed, but in neither total. */
+  notCounted: { count: number; total: number };
   /** Sum of baseAmount for expenses in the filtered set. */
   expenseTotal: number;
   /** Sum of baseAmount for income in the filtered set. */
@@ -214,16 +246,19 @@ export async function getTransactionStats(
   let expenseTotal = 0;
   let incomeTotal = 0;
   let count = 0;
+  let notCounted = { count: 0, total: 0 };
   for (const row of agg) {
     count += row.count;
     if (row._id === "expense") expenseTotal += row.total;
     else if (row._id === "income") incomeTotal += row.total;
+    else notCounted = { count: row.count, total: row.total };
   }
 
   return {
     expenseTotal,
     incomeTotal,
     count,
+    notCounted,
     baseCurrency: input.baseCurrency,
   };
 }

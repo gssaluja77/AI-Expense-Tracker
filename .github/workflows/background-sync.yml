@@ -1,0 +1,35 @@
+# Free, frequent background job for TrackFlow: Gmail sync + bill reminders.
+#
+# Vercel's free (Hobby) plan only runs cron jobs once a day. This workflow
+# pings the sync endpoint every 30 minutes instead — GitHub Actions is free
+# for public repos; private repos get 2,000 free minutes/month and this job
+# uses about 1,450 (48 runs/day x ~1 billed minute). Widen the schedule to
+# "0 * * * *" (hourly) if you also use Actions for other things.
+#
+# Setup: Repo → Settings → Secrets and variables → Actions → add
+#   APP_URL      e.g. https://your-app.vercel.app   (no trailing slash)
+#   CRON_SECRET  same value as the CRON_SECRET env var on your deployment
+name: Background sync
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger sync
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL / CRON_SECRET secrets not set — skipping."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/sync"

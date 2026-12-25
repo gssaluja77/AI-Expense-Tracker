@@ -14,6 +14,8 @@ export interface ISubscription extends Document {
   _id: Types.ObjectId;
   user: Types.ObjectId;
   merchant: string;
+  /** Normalised merchant used for matching ("netflix.com" → "netflix"). */
+  merchantKey: string;
   category?: string;
   amount: number;
   currency: string;
@@ -26,8 +28,14 @@ export interface ISubscription extends Document {
   variance: number;
   occurrences: number;
   confidence: number;
-  status: "active" | "paused" | "cancelled";
+  status: "active" | "paused" | "cancelled" | "ignored";
+  /** "detected" = from transaction history, "email" = from a renewal email. */
+  detectedFrom?: "history" | "email" | "manual";
   userConfirmed: boolean;
+  /** User-supplied "manage / cancel" URL. */
+  manageUrl?: string;
+  /** Next charge date we already sent a push reminder for. */
+  remindedFor?: Date;
   aiGenerated: boolean;
   notes?: string;
   createdAt: Date;
@@ -38,6 +46,7 @@ const SubscriptionSchema = new Schema<ISubscription>(
   {
     user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     merchant: { type: String, required: true },
+    merchantKey: { type: String, required: true },
     category: String,
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, default: "INR", uppercase: true },
@@ -56,17 +65,21 @@ const SubscriptionSchema = new Schema<ISubscription>(
     confidence: { type: Number, default: 0.5, min: 0, max: 1 },
     status: {
       type: String,
-      enum: ["active", "paused", "cancelled"],
+      // "ignored" = user said this is not a subscription; detection skips it.
+      enum: ["active", "paused", "cancelled", "ignored"],
       default: "active",
     },
+    detectedFrom: { type: String, enum: ["history", "email", "manual"] },
     userConfirmed: { type: Boolean, default: false },
+    manageUrl: String,
+    remindedFor: Date,
     aiGenerated: { type: Boolean, default: true },
     notes: String,
   },
   { timestamps: true, collection: "subscriptions" }
 );
 
-SubscriptionSchema.index({ user: 1, merchant: 1, amount: 1 }, { unique: true });
+SubscriptionSchema.index({ user: 1, merchantKey: 1 }, { unique: true });
 SubscriptionSchema.index({ user: 1, status: 1, nextExpected: 1 });
 
 export const Subscription: Model<ISubscription> =

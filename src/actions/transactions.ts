@@ -1,6 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { checkBudgetAlerts } from "@/lib/notifications/budget-alerts";
+import { detectSubscriptions } from "@/lib/subscriptions/detect";
 import { Types } from "mongoose";
 import { z } from "zod";
 
@@ -8,18 +11,17 @@ import { requireUser } from "@/lib/auth/session";
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { Transaction } from "@/models/Transaction";
 import {
-  cacheKey,
-  invalidateByPattern,
-  invalidateCache,
-} from "@/lib/cache/redis";
+  invalidateUserDashboardCaches,
+  resolveBaseAmount,
+} from "@/lib/transactions/persist";
+import { countingFields } from "@/lib/counting/rules";
+import { planFor } from "@/lib/counting/store";
+import { PAYMENT_METHODS, applySelfTransfer } from "@/lib/constants/payment-methods";
 import type { ConfirmedTransaction } from "@/types/draft-transaction";
 import {
   DEFAULT_CURRENCY,
   SUPPORTED_CURRENCY_CODES,
-  isSupportedCurrency,
-  type SupportedCurrencyCode,
 } from "@/lib/constants/currencies";
-import { convertAmount } from "@/lib/fx/rates";
 
 /**
  * Server Actions for the Transactions module.
@@ -47,7 +49,7 @@ const CurrencySchema = z
 
 const TransactionTypeSchema = z.enum(["expense", "income", "transfer"]);
 const PaymentMethodSchema = z
-  .enum(["cash", "card", "upi", "bank", "wallet", "other"])
+  .enum(PAYMENT_METHODS)
   .optional();
 
 const BaseTransactionSchema = z.object({
@@ -116,33 +118,19 @@ function flattenFieldErrors(
   return Object.fromEntries(entries) as Record<string, string[]>;
 }
 
-async function invalidateUserDashboardCaches(userId: string) {
-  await Promise.all([
-    invalidateCache(cacheKey.dashboard(userId)),
-    invalidateByPattern(cacheKey.userScope(userId)),
-  ]).catch(() => {
-    /* non-fatal */
-  });
+/** Budget push alerts run after the response so saves stay fast. */
+function scheduleBudgetAlerts(appUserId: string, type: string, category: string) {
+  if (type !== "expense") return;
+  after(() => checkBudgetAlerts(appUserId, [category]));
 }
 
-/**
- * Resolve the base-currency amount + the FX rate captured for this
- * transaction. Falls back to 1:1 if either side is somehow unsupported,
- * so a save never fails purely because of currency metadata.
- */
-async function resolveBaseAmount(
-  amount: number,
-  currency: string,
-  baseCurrency: string
-): Promise<{ baseAmount: number; exchangeRate: number; baseCurrency: SupportedCurrencyCode }> {
-  const safeBase: SupportedCurrencyCode = isSupportedCurrency(baseCurrency)
-    ? baseCurrency
-    : DEFAULT_CURRENCY;
-  if (!isSupportedCurrency(currency) || currency === safeBase) {
-    return { baseAmount: amount, exchangeRate: 1, baseCurrency: safeBase };
-  }
-  const { amount: converted, rate } = await convertAmount(amount, currency, safeBase);
-  return { baseAmount: converted, exchangeRate: rate, baseCurrency: safeBase };
+/** Keep the Subscriptions page in step with every change, also after the response. */
+function scheduleSubscriptionScan(appUserId: string, baseCurrency: string) {
+  after(() =>
+    detectSubscriptions(appUserId, baseCurrency || DEFAULT_CURRENCY).catch((err) =>
+      console.error("[transactions] subscription scan failed", err)
+    )
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -162,9 +150,10 @@ export async function createTransactionAction(
       fieldErrors: flattenFieldErrors(parsed.error),
     };
   }
-  const input = parsed.data;
+  const input = applySelfTransfer(parsed.data);
 
   await connectToDatabase();
+  const counting = countingFields(await planFor(user.appUserId, input));
 
   const { baseAmount, exchangeRate, baseCurrency } = await resolveBaseAmount(
     input.amount,
@@ -175,7 +164,7 @@ export async function createTransactionAction(
   try {
     const doc = await Transaction.create({
       user: new Types.ObjectId(user.appUserId),
-      type: input.type,
+      ...counting,
       amount: input.amount,
       currency: input.currency,
       baseAmount,
@@ -194,6 +183,8 @@ export async function createTransactionAction(
     await invalidateUserDashboardCaches(user.appUserId);
     revalidatePath("/dashboard/transactions");
     revalidatePath("/dashboard");
+    scheduleBudgetAlerts(user.appUserId, doc.type, doc.category);
+    scheduleSubscriptionScan(user.appUserId, user.baseCurrency);
 
     return { ok: true, data: { id: doc._id.toString() } };
   } catch (err) {
@@ -227,7 +218,7 @@ const ConfirmedDraftSchema = z.object({
       return d;
     }),
   paymentMethod: z
-    .enum(["cash", "card", "upi", "bank", "wallet", "other"])
+    .enum(PAYMENT_METHODS)
     .optional(),
   tags: z.array(z.string().trim().max(32)).max(10).optional(),
   source: z.enum(["nlp", "ocr", "manual"]).default("manual"),
@@ -254,9 +245,10 @@ export async function createTransactionFromDraftAction(
       fieldErrors: flattenFieldErrors(parsed.error),
     };
   }
-  const data = parsed.data;
+  const data = applySelfTransfer(parsed.data);
 
   await connectToDatabase();
+  const counting = countingFields(await planFor(user.appUserId, data));
 
   const { baseAmount, exchangeRate, baseCurrency } = await resolveBaseAmount(
     data.amount,
@@ -267,7 +259,7 @@ export async function createTransactionFromDraftAction(
   try {
     const doc = await Transaction.create({
       user: new Types.ObjectId(user.appUserId),
-      type: data.type,
+      ...counting,
       amount: data.amount,
       currency: data.currency,
       baseAmount,
@@ -289,6 +281,8 @@ export async function createTransactionFromDraftAction(
     await invalidateUserDashboardCaches(user.appUserId);
     revalidatePath("/dashboard/transactions");
     revalidatePath("/dashboard");
+    scheduleBudgetAlerts(user.appUserId, doc.type, doc.category);
+    scheduleSubscriptionScan(user.appUserId, user.baseCurrency);
 
     return { ok: true, data: { id: doc._id.toString() } };
   } catch (err) {
@@ -321,7 +315,7 @@ export async function updateTransactionAction(
       fieldErrors: flattenFieldErrors(parsed.error),
     };
   }
-  const { id, ...input } = parsed.data;
+  const { id, ...input } = applySelfTransfer(parsed.data);
 
   if (!Types.ObjectId.isValid(id)) {
     return { ok: false, error: "Invalid transaction id." };
@@ -357,6 +351,8 @@ export async function updateTransactionAction(
         date: input.date,
         paymentMethod: input.paymentMethod,
       },
+      // Picking Expense or Income by hand means "count it".
+      ...(input.type !== "transfer" || input.paymentMethod === "self_transfer" ? { $unset: { uncounted: 1 } } : {}),
     },
     { new: true }
   );
@@ -368,6 +364,8 @@ export async function updateTransactionAction(
   await invalidateUserDashboardCaches(user.appUserId);
   revalidatePath("/dashboard/transactions");
   revalidatePath("/dashboard");
+  scheduleBudgetAlerts(user.appUserId, result.type, result.category);
+  scheduleSubscriptionScan(user.appUserId, user.baseCurrency);
 
   return { ok: true, data: { id: result._id.toString() } };
 }
@@ -405,6 +403,7 @@ export async function deleteTransactionAction(
   await invalidateUserDashboardCaches(user.appUserId);
   revalidatePath("/dashboard/transactions");
   revalidatePath("/dashboard");
+  scheduleSubscriptionScan(user.appUserId, user.baseCurrency);
 
   return { ok: true, data: { id: result._id.toString() } };
 }

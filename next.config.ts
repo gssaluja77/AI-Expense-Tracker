@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   experimental: {
+    // Keep visited pages in the browser for 30 min, so going back is instant.
+    // Server Actions and router.refresh() clear this, and PendingReviewBanner
+    // refreshes when data changed elsewhere (Gmail import, another device).
+    staleTimes: { dynamic: 30 * 60 },
     serverActions: {
       bodySizeLimit: "10mb", // allow larger uploads (receipts)
     },
@@ -13,7 +17,20 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "platform-lookaside.fbsbx.com" },
     ],
   },
-  serverExternalPackages: ["mongoose"],
+  serverExternalPackages: ["mongoose", "web-push"],
+  async headers() {
+    return [
+      {
+        // Always revalidate the service worker so updates roll out promptly.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

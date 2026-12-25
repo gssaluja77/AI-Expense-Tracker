@@ -2,7 +2,7 @@ import "server-only";
 import type { SupportedCurrencyCode } from "@/lib/constants/currencies";
 
 /**
- * FX rate fetcher for the app's supported currencies (INR + USD only).
+ * FX rate fetcher for the app's supported currencies (INR, USD, EUR).
  *
  * Design notes:
  *   • Deterministic, no LLM calls (per AI usage policy).
@@ -11,7 +11,7 @@ import type { SupportedCurrencyCode } from "@/lib/constants/currencies";
  *     is our single source of truth for anything durable, and FX rates
  *     are safe to re-fetch on each serverless cold start.
  *   • On *any* failure — network down, parse error, missing code — we fall
- *     back to the hardcoded {@link FALLBACK_RATES} so a transaction save
+ *     back to the hardcoded {@link UNITS_PER_USD} so a transaction save
  *     never fails because of FX.
  *   • `baseAmount` is always stored rounded to 2 decimals to avoid
  *     drift across reads.
@@ -25,10 +25,15 @@ const API_URL = "https://open.er-api.com/v6/latest"; // + /{base}
  * Last-known-good rates. Keep these conservative; they only matter when
  * the network is unreachable. Review roughly once a quarter.
  */
-const FALLBACK_RATES: Record<FxCode, Record<FxCode, number>> = {
-  USD: { USD: 1, INR: 83.5 },
-  INR: { USD: 1 / 83.5, INR: 1 },
+const UNITS_PER_USD: Record<FxCode, number> = {
+  USD: 1,
+  INR: 85,
+  EUR: 0.92,
 };
+
+function fallbackRate(from: FxCode, to: FxCode): number {
+  return UNITS_PER_USD[to] / UNITS_PER_USD[from];
+}
 
 const FETCH_TIMEOUT_MS = 4000;
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1h
@@ -118,6 +123,6 @@ async function fetchRate(from: FxCode, to: FxCode): Promise<number> {
       to,
       err: err instanceof Error ? err.message : err,
     });
-    return FALLBACK_RATES[from][to];
+    return fallbackRate(from, to);
   }
 }

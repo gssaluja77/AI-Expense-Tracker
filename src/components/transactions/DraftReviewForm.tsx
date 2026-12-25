@@ -14,6 +14,12 @@ import {
   SUPPORTED_CURRENCIES,
   normalizeCurrency,
 } from "@/lib/constants/currencies";
+import {
+  PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
+  SELF_TRANSFER_HINT,
+  applySelfTransfer,
+} from "@/lib/constants/payment-methods";
 
 /**
  * The review-and-confirm UI shared by:
@@ -24,16 +30,6 @@ import {
  * not a verdict. Submitting calls `createTransactionFromDraftAction` and
  * notifies the caller on success with the persisted transaction id.
  */
-
-const PAYMENT_METHODS: { value: ConfirmedTransaction["paymentMethod"]; label: string }[] = [
-  { value: undefined, label: "—" },
-  { value: "cash", label: "Cash" },
-  { value: "card", label: "Card" },
-  { value: "upi", label: "UPI" },
-  { value: "bank", label: "Bank" },
-  { value: "wallet", label: "Wallet" },
-  { value: "other", label: "Other" },
-];
 
 const SUGGESTED_CATEGORIES = [
   "Food",
@@ -64,6 +60,13 @@ interface DraftReviewFormProps {
   confirmLabel?: string;
   /** Compact variant removes the outer card chrome (for embedding in chat bubbles). */
   compact?: boolean;
+  /**
+   * Custom persist step (e.g. approving an email import). Defaults to
+   * `createTransactionFromDraftAction`.
+   */
+  submit?: (
+    confirmed: ConfirmedTransaction
+  ) => Promise<{ ok: true; data: { id: string } } | { ok: false; error: string }>;
 }
 
 export function DraftReviewForm({
@@ -75,6 +78,7 @@ export function DraftReviewForm({
   onCancel,
   confirmLabel = "Save transaction",
   compact,
+  submit,
 }: DraftReviewFormProps) {
   const [form, setForm] = useState(() => draftToForm(draft, baseCurrency));
   const [pending, startTransition] = useTransition();
@@ -88,6 +92,16 @@ export function DraftReviewForm({
   const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  // A self transfer is always a transfer, so the two fields move together.
+  const changeMethod = (paymentMethod: FormState["paymentMethod"]) =>
+    setForm((prev) => applySelfTransfer({ ...prev, paymentMethod }));
+  const changeType = (type: FormState["type"]) =>
+    setForm((prev) => ({
+      ...prev,
+      type,
+      paymentMethod: type !== "transfer" && prev.paymentMethod === "self_transfer" ? undefined : prev.paymentMethod,
+    }));
+
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -97,7 +111,7 @@ export function DraftReviewForm({
       return;
     }
     startTransition(async () => {
-      const res = await createTransactionFromDraftAction(confirmed);
+      const res = await (submit ?? createTransactionFromDraftAction)(confirmed);
       if (!res.ok) {
         setError(res.error);
         return;
@@ -173,7 +187,7 @@ export function DraftReviewForm({
 
       <TypeToggle
         value={form.type}
-        onChange={(v) => update("type", v)}
+        onChange={changeType}
       />
 
       <div className="grid grid-cols-3 gap-2">
@@ -245,20 +259,19 @@ export function DraftReviewForm({
         <Field label="Payment method">
           <select
             value={form.paymentMethod ?? ""}
-            onChange={(e) =>
-              update(
-                "paymentMethod",
-                (e.target.value || undefined) as typeof form.paymentMethod
-              )
-            }
+            onChange={(e) => changeMethod((e.target.value || undefined) as FormState["paymentMethod"])}
             className={inputClass()}
           >
+            <option value="">—</option>
             {PAYMENT_METHODS.map((m) => (
-              <option key={m.label} value={m.value ?? ""}>
-                {m.label}
+              <option key={m} value={m}>
+                {PAYMENT_METHOD_LABELS[m]}
               </option>
             ))}
           </select>
+          {form.paymentMethod === "self_transfer" ? (
+            <span className="text-[11px] text-slate-500">{SELF_TRANSFER_HINT}</span>
+          ) : null}
         </Field>
         <Field label="Description">
           <input
@@ -342,7 +355,7 @@ interface FormState {
 }
 
 function draftToForm(draft: DraftTransaction, fallbackCurrency: string): FormState {
-  return {
+  return applySelfTransfer({
     type: draft.type ?? "expense",
     amount:
       typeof draft.amount === "number" && !Number.isNaN(draft.amount)
@@ -354,7 +367,7 @@ function draftToForm(draft: DraftTransaction, fallbackCurrency: string): FormSta
     description: draft.description ?? "",
     date: toDateInputValue(draft.date || new Date()),
     paymentMethod: draft.paymentMethod,
-  };
+  });
 }
 
 function formToConfirmed(

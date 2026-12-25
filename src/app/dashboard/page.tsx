@@ -8,7 +8,14 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  CalendarClock,
+  Inbox,
+  Users,
+  EyeOff,
 } from "lucide-react";
+import { getUpcomingBills, type UpcomingBill } from "@/lib/subscriptions/queries";
+import { countPendingReviews } from "@/lib/gmail/queries";
+import { getSplitsSummary } from "@/lib/splits/queries";
 import { requireUser } from "@/lib/auth/session";
 import { listUserCategories } from "@/lib/transactions/queries";
 import { getDashboardOverview } from "@/lib/dashboard/queries";
@@ -25,9 +32,12 @@ export default async function DashboardPage() {
   const name =
     user.name?.split(" ")[0] || user.email.split("@")[0] || "there";
 
-  const [categorySuggestions, overview] = await Promise.all([
+  const [categorySuggestions, overview, upcomingBills, pendingReviews, splits] = await Promise.all([
     listUserCategories(user.appUserId),
     getDashboardOverview(user.appUserId, user.baseCurrency),
+    getUpcomingBills(user.appUserId, 14).catch(() => [] as UpcomingBill[]),
+    countPendingReviews(user.appUserId).catch(() => 0),
+    getSplitsSummary(user.appUserId).catch(() => ({ totalOwed: 0, people: [], transactions: [] })),
   ]);
 
   const { baseCurrency, thisMonth, deltas, totals, recentTransactions, topBudgets } =
@@ -44,6 +54,32 @@ export default async function DashboardPage() {
           Here&apos;s a snapshot of your money. Add an expense by typing, scanning a
           receipt, or importing a statement.
         </p>
+      </div>
+
+      {splits.totalOwed > 0 ? (
+        <Link
+          href="/dashboard/splits"
+          className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900 transition hover:bg-violet-100 dark:border-violet-900/50 dark:bg-violet-950/30 dark:text-violet-200 dark:hover:bg-violet-950/50"
+        >
+          <span className="flex items-center gap-2">
+            <Users className="h-4 w-4" />
+            Friends owe you {formatCurrency(splits.totalOwed, baseCurrency)}
+          </span>
+          <ArrowRight className="h-4 w-4" />
+        </Link>
+      ) : null}
+
+      {/* Mobile shortcuts to pages that don't fit in the bottom bar. */}
+      <div className="mt-4 grid grid-cols-2 gap-3 md:hidden">
+        <Link href="/dashboard/splits" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium dark:border-slate-800 dark:bg-slate-900">
+          <Users className="h-4 w-4 text-brand-600 dark:text-brand-300" /> Splits
+        </Link>
+        <Link href="/dashboard/inbox" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium dark:border-slate-800 dark:bg-slate-900">
+          <Inbox className="h-4 w-4 text-brand-600 dark:text-brand-300" /> Email inbox
+          {pendingReviews > 0 ? (
+            <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{pendingReviews}</span>
+          ) : null}
+        </Link>
       </div>
 
       <div className="mt-6">
@@ -104,10 +140,13 @@ export default async function DashboardPage() {
           fallbackCurrency={baseCurrency}
         />
 
-        <BudgetsHighlightCard
-          budgets={topBudgets}
-          fallbackCurrency={baseCurrency}
-        />
+        <div className="flex flex-col gap-5">
+          <BudgetsHighlightCard
+            budgets={topBudgets}
+            fallbackCurrency={baseCurrency}
+          />
+          <UpcomingBillsCard bills={upcomingBills} />
+        </div>
       </section>
     </div>
   );
@@ -149,6 +188,8 @@ function RecentTransactionsCard({
         <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
           {transactions.map((tx) => {
             const isIncome = tx.type === "income";
+            const isUncounted = tx.type === "transfer";
+            const direction = tx.uncounted?.was ?? tx.type;
             return (
               <li
                 key={tx.id}
@@ -157,12 +198,16 @@ function RecentTransactionsCard({
                 <div className="flex min-w-0 items-center gap-3">
                   <span
                     className={`flex h-9 w-9 flex-none items-center justify-center rounded-full ${
-                      isIncome
+                      isUncounted
+                        ? "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                        : isIncome
                         ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300"
                         : "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300"
                     }`}
                   >
-                    {isIncome ? (
+                    {isUncounted ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : isIncome ? (
                       <ArrowDownRight className="h-4 w-4" />
                     ) : (
                       <ArrowUpRight className="h-4 w-4" />
@@ -174,6 +219,7 @@ function RecentTransactionsCard({
                     </p>
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                       {tx.category} · {formatDate(tx.date)}
+                      {isUncounted ? " · not counted" : ""}
                     </p>
                   </div>
                 </div>
@@ -181,16 +227,63 @@ function RecentTransactionsCard({
                   className={`flex-none text-sm font-semibold tabular-nums ${
                     isIncome
                       ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-slate-900 dark:text-slate-100"
+                      : isUncounted
+                        ? "text-slate-500 dark:text-slate-400"
+                        : "text-slate-900 dark:text-slate-100"
                   }`}
                 >
-                  {isIncome ? "+" : "−"}
+                  {direction === "income" ? "+" : direction === "expense" ? "−" : ""}
                   {formatCurrency(tx.baseAmount, tx.baseCurrency || fallbackCurrency)}
                 </span>
               </li>
             );
           })}
         </ul>
+      )}
+    </div>
+  );
+}
+
+function UpcomingBillsCard({ bills }: { bills: UpcomingBill[] }) {
+  const total = bills.reduce((sum, b) => sum + b.amount, 0);
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Upcoming bills</h2>
+        <Link
+          href="/dashboard/subscriptions"
+          className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
+        >
+          All
+          <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+      {bills.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          No subscription or bill charges expected in the next 2 weeks.
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Next 14 days · {formatCurrency(total, bills[0].currency)}
+          </p>
+          <ul className="mt-3 space-y-3">
+            {bills.slice(0, 5).map((b) => (
+              <li key={b.id} className="flex items-center justify-between gap-3 text-sm">
+                <span className="flex min-w-0 items-center gap-2">
+                  <CalendarClock className="h-4 w-4 shrink-0 text-slate-400" />
+                  <span className="truncate font-medium">{b.merchant}</span>
+                </span>
+                <span className="flex shrink-0 items-baseline gap-2">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {b.daysUntil === 0 ? "today" : b.daysUntil === 1 ? "tomorrow" : `in ${b.daysUntil}d`}
+                  </span>
+                  <span className="font-semibold tabular-nums">{formatCurrency(b.amount, b.currency)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

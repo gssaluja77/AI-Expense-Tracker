@@ -3,11 +3,18 @@ import { tool } from "ai";
 import { z } from "zod";
 import { Types } from "mongoose";
 import { connectToDatabase } from "@/lib/db/mongodb";
-import { normalizeCurrency, type SupportedCurrencyCode } from "@/lib/constants/currencies";
+import {
+  SUPPORTED_CURRENCY_CODES,
+  normalizeCurrency,
+  type SupportedCurrencyCode,
+} from "@/lib/constants/currencies";
 import { convertAmount } from "@/lib/fx/rates";
 import { Transaction } from "@/models/Transaction";
 import { Budget } from "@/models/Budget";
 import { DraftTransactionSchema } from "@/types/draft-transaction";
+import { getSubscriptions } from "@/lib/subscriptions/queries";
+import { filterConditions, filterShape } from "@/lib/ai/tool-filters";
+import { getSplitsSummary } from "@/lib/splits/queries";
 
 /**
  * AI SDK tools that let the chat model query the authenticated user's
@@ -57,6 +64,9 @@ export interface ChatToolsContext {
   timeZone: string;
 }
 
+/** Totals always cover both income and expenses. */
+const { type: _type, onlyNotCounted: _onlyNotCounted, ...totalsFilterShape } = filterShape;
+
 export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
   const userOid = new Types.ObjectId(appUserId);
   const baseFilter = { user: userOid, deleted: { $ne: true } } as const;
@@ -71,18 +81,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
         "to avoid streaming large result sets.",
       parameters: z.object({
         ...dateRangeShape,
-        category: z
-          .string()
-          .describe("Exact category name, e.g. 'Food', 'Rent'.")
-          .optional(),
-        merchant: z
-          .string()
-          .describe("Merchant substring, case-insensitive.")
-          .optional(),
-        type: z
-          .enum(["expense", "income", "transfer"])
-          .describe("Restrict by transaction type.")
-          .optional(),
+        ...filterShape,
         minAmount: z
           .number()
           .describe("Minimum base-currency amount.")
@@ -108,22 +107,19 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
       execute: async ({
         from,
         to,
-        category,
-        merchant,
-        type,
         minAmount,
         maxAmount,
         text,
         limit,
+        ...filters
       }) => {
         await connectToDatabase();
 
         const filter: Record<string, unknown> = { ...baseFilter };
         const date = parseRange(from, to);
         if (date) filter.date = date;
-        if (category) filter.category = category;
-        if (merchant) filter.merchant = { $regex: merchant, $options: "i" };
-        if (type) filter.type = type;
+        const conditions = filterConditions(filters);
+        if (conditions.length) filter.$and = conditions;
         if (minAmount != null || maxAmount != null) {
           const amt: { $gte?: number; $lte?: number } = {};
           if (minAmount != null) amt.$gte = minAmount;
@@ -136,7 +132,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
           .sort({ date: -1 })
           .limit(limit)
           .select(
-            "date amount currency baseAmount type category subcategory merchant description paymentMethod tags"
+            "date amount currency baseAmount type uncounted category subcategory merchant description paymentMethod tags"
           )
           .lean();
 
@@ -147,7 +143,8 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
           transactions: docs.map((d) => ({
             id: String(d._id),
             date: d.date.toISOString(),
-            type: d.type,
+            type: d.uncounted?.was ?? d.type,
+            counted: d.type !== "transfer",
             category: d.category,
             subcategory: d.subcategory,
             merchant: d.merchant,
@@ -174,14 +171,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
           .enum(["category", "merchant", "month", "paymentMethod", "type"])
           .describe("Dimension to group by.")
           .default("category"),
-        type: z
-          .enum(["expense", "income", "transfer"])
-          .describe("Limit the aggregation to one transaction type.")
-          .optional(),
-        category: z
-          .string()
-          .describe("Only include a specific category.")
-          .optional(),
+        ...filterShape,
         limit: z
           .number()
           .int()
@@ -190,42 +180,56 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
           .describe("Max groups to return, ordered by total desc.")
           .default(10),
       }),
-      execute: async ({ from, to, groupBy, type, category, limit }) => {
+      execute: async ({ from, to, groupBy, limit, ...filters }) => {
         await connectToDatabase();
 
         const match: Record<string, unknown> = { ...baseFilter };
         const date = parseRange(from, to);
         if (date) match.date = date;
-        if (type) match.type = type;
-        if (category) match.category = category;
+        // Never mix income or money moved between accounts into "spending".
+        const conditions = filterConditions(filters, groupBy === "type" ? undefined : "expense");
+        if (conditions.length) match.$and = conditions;
 
         const groupKey =
           groupBy === "month"
             ? { $dateToString: { format: "%Y-%m", date: "$date" } }
             : `$${groupBy}`;
 
-        const rows = await Transaction.aggregate([
+        const [result] = await Transaction.aggregate<{
+          rows: { _id: string | null; total: number; count: number; avg: number }[];
+          all: { total: number; count: number }[];
+        }>([
           { $match: match },
           {
-            $group: {
-              _id: groupKey,
-              total: { $sum: "$baseAmount" },
-              count: { $sum: 1 },
-              avg: { $avg: "$baseAmount" },
+            $facet: {
+              rows: [
+                {
+                  $group: {
+                    _id: groupKey,
+                    total: { $sum: "$baseAmount" },
+                    count: { $sum: 1 },
+                    avg: { $avg: "$baseAmount" },
+                  },
+                },
+                { $sort: { total: -1 } },
+                { $limit: limit },
+              ],
+              // Over everything that matched, not just the groups listed.
+              all: [{ $group: { _id: null, total: { $sum: "$baseAmount" }, count: { $sum: 1 } } }],
             },
           },
-          { $sort: { total: -1 } },
-          { $limit: limit },
         ]);
-
-        const grandTotal = rows.reduce((s, r) => s + (r.total ?? 0), 0);
+        const rows = result?.rows ?? [];
+        const grandTotal = result?.all[0]?.total ?? 0;
 
         return {
           baseCurrency,
           groupBy,
+          type: filters.type ?? (groupBy === "type" ? "all" : "expense"),
+          ...(filters.onlyNotCounted ? { note: "Money that is not counted in the user's totals." } : {}),
           range: { from: from ?? null, to: to ?? null },
           total: Number(grandTotal.toFixed(2)),
-          transactions: rows.reduce((s, r) => s + (r.count ?? 0), 0),
+          transactions: result?.all[0]?.count ?? 0,
           groups: rows.map((r) => ({
             key: r._id ?? "Unknown",
             total: Number((r.total ?? 0).toFixed(2)),
@@ -317,7 +321,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
     /* -------------------------- convertCurrency --------------------------- */
     convertCurrency: tool({
       description:
-        "Convert a numeric amount from the user's base currency into INR or USD " +
+        "Convert a numeric amount from the user's base currency into INR, USD, or EUR " +
         "using the app's exchange-rate service. Use when the user asks for figures " +
         `in another currency (e.g. "show that in USD"). All other tools return ` +
         `amounts in ${baseCurrency} first — call this after you have the base-currency ` +
@@ -329,7 +333,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
             "Amount in the user's base currency (same units as query/summary tools)."
           ),
         toCurrency: z
-          .enum(["INR", "USD"])
+          .enum(SUPPORTED_CURRENCY_CODES as [SupportedCurrencyCode, ...SupportedCurrencyCode[]])
           .describe("Target ISO currency code."),
       }),
       execute: async ({ amount, toCurrency }) => {
@@ -357,42 +361,105 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
       },
     }),
 
+    /* -------------------------- getSubscriptions -------------------------- */
+    listSubscriptions: tool({
+      description:
+        "List the user's detected recurring charges (subscriptions, memberships, " +
+        "auto-debits) with amount, billing frequency, monthly-equivalent cost, " +
+        "next expected charge date, and status. Use for questions about " +
+        "subscriptions, recurring bills, or upcoming charges.",
+      parameters: z.object({
+        includeInactive: z
+          .boolean()
+          .describe("Include paused / cancelled subscriptions.")
+          .default(false),
+      }),
+      execute: async ({ includeInactive }) => {
+        const summary = await getSubscriptions(appUserId);
+        const items = summary.items.filter((i) => includeInactive || i.status === "active");
+        return {
+          baseCurrency,
+          monthlyTotal: summary.monthlyTotal,
+          yearlyTotal: summary.yearlyTotal,
+          subscriptions: items.map((i) => ({
+            merchant: i.merchant,
+            amount: i.amount,
+            frequency: i.frequency,
+            monthlyCost: i.monthlyCost,
+            nextExpected: i.nextExpected,
+            lastChargedAt: i.lastChargedAt,
+            status: i.status,
+            possiblyCancelled: i.overdue,
+          })),
+        };
+      },
+    }),
+
+    /* -------------------------- getSplitBalances --------------------------- */
+    getSplitBalances: tool({
+      description:
+        "Who owes the user money from split / shared expenses (expenses the " +
+        "user paid and split with friends). Returns per-person unsettled " +
+        "balances and the total owed, in the base currency.",
+      parameters: z.object({}),
+      execute: async () => {
+        const s = await getSplitsSummary(appUserId);
+        return {
+          baseCurrency,
+          totalOwedToUser: s.totalOwed,
+          people: s.people.map((p) => ({ name: p.name, owes: p.owed, sharedExpenses: p.count })),
+        };
+      },
+    }),
+
     /* -------------------------- getSpendingTotals -------------------------- */
     getSpendingTotals: tool({
       description:
         "Return overall income, expense, and net savings totals for a date " +
-        "range. Great for top-line questions like 'how did I do last month?'.",
-      parameters: z.object(dateRangeShape),
-      execute: async ({ from, to }) => {
+        "range. Can leave out merchants, categories or payment methods. Great for " +
+        "top-line questions like 'how did I do last month?'.",
+      parameters: z.object({ ...dateRangeShape, ...totalsFilterShape }),
+      execute: async ({ from, to, ...filters }) => {
         await connectToDatabase();
         const match: Record<string, unknown> = { ...baseFilter };
         const date = parseRange(from, to);
         if (date) match.date = date;
+        const conditions = filterConditions(filters);
+        if (conditions.length) match.$and = conditions;
 
-        const rows = await Transaction.aggregate([
+        const rows = await Transaction.aggregate<{
+          _id: { type: string; was?: string };
+          total: number;
+          count: number;
+        }>([
           { $match: match },
           {
             $group: {
-              _id: "$type",
+              _id: { type: "$type", was: "$uncounted.was" },
               total: { $sum: "$baseAmount" },
               count: { $sum: 1 },
             },
           },
         ]);
-
-        const byType: Record<string, { total: number; count: number }> = {};
-        for (const r of rows) byType[r._id] = { total: r.total, count: r.count };
-
-        const income = byType.income?.total ?? 0;
-        const expense = byType.expense?.total ?? 0;
+        const pick = (type: string, was?: string) => {
+          const row = rows.find((r) => r._id.type === type && r._id.was === was);
+          return { total: Number((row?.total ?? 0).toFixed(2)), count: row?.count ?? 0 };
+        };
+        const income = pick("income");
+        const expense = pick("expense");
 
         return {
           baseCurrency,
           range: { from: from ?? null, to: to ?? null },
-          income: Number(income.toFixed(2)),
-          expense: Number(expense.toFixed(2)),
-          net: Number((income - expense).toFixed(2)),
-          transactions: rows.reduce((s, r) => s + (r.count ?? 0), 0),
+          income: income.total,
+          expense: expense.total,
+          net: Number((income.total - expense.total).toFixed(2)),
+          transactions: income.count + expense.count,
+          notCounted: {
+            storeWalletIn: pick("transfer", "income"),
+            storeWalletOut: pick("transfer", "expense"),
+            transfers: pick("transfer"),
+          },
         };
       },
     }),

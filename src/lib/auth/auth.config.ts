@@ -51,7 +51,8 @@ export const authConfig = {
       const isPublic =
         pathname === "/" ||
         pathname.startsWith("/login") ||
-        pathname.startsWith("/api/auth");
+        pathname.startsWith("/api/auth") ||
+        pathname.startsWith("/api/cron");
       if (isPublic) return true;
       return !!auth?.user;
     },

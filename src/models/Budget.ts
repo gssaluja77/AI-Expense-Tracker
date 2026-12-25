@@ -18,6 +18,9 @@ export interface IBudget extends Document {
   rolloverUnused: boolean;
   alertThreshold: number; // 0-1; e.g. 0.8 -> alert at 80% of the limit
   archived: boolean;
+  /** Push-alert de-duplication: one alert per level per period. */
+  alertedPeriodStart?: Date;
+  alertedLevel?: "threshold" | "exceeded";
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +42,8 @@ const BudgetSchema = new Schema<IBudget>(
     rolloverUnused: { type: Boolean, default: false },
     alertThreshold: { type: Number, default: 0.8, min: 0, max: 1 },
     archived: { type: Boolean, default: false },
+    alertedPeriodStart: Date,
+    alertedLevel: { type: String, enum: ["threshold", "exceeded"] },
   },
   { timestamps: true, collection: "budgets" }
 );

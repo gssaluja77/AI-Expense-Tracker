@@ -27,6 +27,7 @@ import type { TransactionType } from "@/types/transaction";
 export interface DashboardRecentTx {
   id: string;
   type: TransactionType;
+  uncounted?: { was: "expense" | "income" };
   category: string;
   merchant?: string;
   description?: string;
@@ -130,6 +131,7 @@ async function loadDashboardOverview(
   const recentTransactions: DashboardRecentTx[] = recentDocs.map((d) => ({
     id: String(d._id),
     type: d.type,
+    uncounted: d.uncounted ? { was: d.uncounted.was } : undefined,
     category: d.category,
     merchant: d.merchant ?? undefined,
     description: d.description ?? undefined,

@@ -7,6 +7,7 @@ import { User } from "@/models/User";
 import { requireUser } from "@/lib/auth/session";
 import { invalidateUserProfile } from "@/lib/auth/user-profile";
 import { isSupportedCurrency } from "@/lib/constants/currencies";
+import { UPI_ID_RE } from "@/lib/splits/reminder";
 
 const SUPPORTED_LOCALES = ["en-IN", "en-US"] as const;
 const SUPPORTED_TIMEZONES = [
@@ -25,9 +26,12 @@ const PreferencesSchema = z.object({
   baseCurrency: z.string().refine(isSupportedCurrency, { message: "Unsupported currency" }),
   locale: z.enum(SUPPORTED_LOCALES),
   timeZone: z.enum(SUPPORTED_TIMEZONES),
+  /** "" clears it. */
+  upiId: z.union([z.literal(""), z.string().trim().regex(UPI_ID_RE, "That UPI ID doesn't look right. It should be like name@bank.")]),
   notifyOnBudgetExceeded: z.boolean(),
   notifyOnSubscriptionDetected: z.boolean(),
   notifyOnPredictedBill: z.boolean(),
+  notifyOnEmailImport: z.boolean(),
 });
 
 export type SettingsActionState = {
@@ -45,16 +49,18 @@ export async function saveSettingsAction(
     baseCurrency: formData.get("baseCurrency"),
     locale: formData.get("locale"),
     timeZone: formData.get("timeZone"),
+    upiId: String(formData.get("upiId") ?? "").trim(),
     notifyOnBudgetExceeded: formData.get("notifyOnBudgetExceeded") === "true",
     notifyOnSubscriptionDetected: formData.get("notifyOnSubscriptionDetected") === "true",
     notifyOnPredictedBill: formData.get("notifyOnPredictedBill") === "true",
+    notifyOnEmailImport: formData.get("notifyOnEmailImport") === "true",
   });
 
   if (!parsed.success) {
     return { error: parsed.error.errors[0]?.message ?? "Invalid input" };
   }
 
-  const { baseCurrency, locale, timeZone, ...notifPrefs } = parsed.data;
+  const { baseCurrency, locale, timeZone, upiId, ...notifPrefs } = parsed.data;
 
   try {
     await connectToDatabase();
@@ -65,10 +71,13 @@ export async function saveSettingsAction(
           baseCurrency,
           locale,
           timeZone,
+          ...(upiId ? { upiId } : {}),
           "preferences.notifyOnBudgetExceeded": notifPrefs.notifyOnBudgetExceeded,
           "preferences.notifyOnSubscriptionDetected": notifPrefs.notifyOnSubscriptionDetected,
           "preferences.notifyOnPredictedBill": notifPrefs.notifyOnPredictedBill,
+          "preferences.notifyOnEmailImport": notifPrefs.notifyOnEmailImport,
         },
+        ...(upiId ? {} : { $unset: { upiId: 1 } }),
       },
       { upsert: false }
     );

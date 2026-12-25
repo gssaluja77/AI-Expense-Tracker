@@ -16,15 +16,20 @@ export interface IUser extends Document {
   baseCurrency: string;
   locale: string;
   timeZone: string;
+  /** Added to split reminders so friends know where to pay. */
+  upiId?: string;
   pushSubscriptions: Array<{
     endpoint: string;
     keys: { p256dh: string; auth: string };
+    /** e.g. "Chrome on Android" — shown in Settings. */
+    label?: string;
     createdAt: Date;
   }>;
   preferences: {
     notifyOnSubscriptionDetected: boolean;
     notifyOnBudgetExceeded: boolean;
     notifyOnPredictedBill: boolean;
+    notifyOnEmailImport: boolean;
     aiSuggestionsEnabled: boolean;
   };
   createdAt: Date;
@@ -39,6 +44,7 @@ const UserSchema = new Schema<IUser>(
     baseCurrency: { type: String, default: "INR", uppercase: true },
     locale: { type: String, default: "en-IN" },
     timeZone: { type: String, default: "Asia/Kolkata" },
+    upiId: String,
     pushSubscriptions: [
       {
         endpoint: { type: String, required: true },
@@ -46,6 +52,7 @@ const UserSchema = new Schema<IUser>(
           p256dh: { type: String, required: true },
           auth: { type: String, required: true },
         },
+        label: String,
         createdAt: { type: Date, default: Date.now },
       },
     ],
@@ -53,6 +60,7 @@ const UserSchema = new Schema<IUser>(
       notifyOnSubscriptionDetected: { type: Boolean, default: true },
       notifyOnBudgetExceeded: { type: Boolean, default: true },
       notifyOnPredictedBill: { type: Boolean, default: true },
+      notifyOnEmailImport: { type: Boolean, default: true },
       aiSuggestionsEnabled: { type: Boolean, default: true },
     },
   },

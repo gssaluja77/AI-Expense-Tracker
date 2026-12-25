@@ -11,3 +11,7 @@ export { default as Budget } from "./Budget";
 export { default as Subscription } from "./Subscription";
 export { default as RateCounter } from "./RateCounter";
 export { default as ChatConversation } from "./ChatConversation";
+export { default as EmailConnection } from "./EmailConnection";
+export { default as ImportedEmail } from "./ImportedEmail";
+export { default as SplitContact } from "./SplitContact";
+export { default as CountingRule } from "./CountingRule";

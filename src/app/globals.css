@@ -26,6 +26,11 @@ body {
   color: hsl(var(--foreground));
 }
 
+/* Space taken by PendingReviewBanner (h-12 + mb-4), for full-height pages. */
+main:has([data-review-banner]) {
+  --review-banner: 4rem;
+}
+
 @layer utilities {
   .safe-area-bottom {
     padding-bottom: env(safe-area-inset-bottom, 0px);
