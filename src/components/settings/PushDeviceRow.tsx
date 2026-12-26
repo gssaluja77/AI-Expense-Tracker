@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { BellRing, Loader2, Share, Smartphone } from "lucide-react";
 import { PushDeviceList, type PushDevice } from "@/components/settings/PushDeviceList";
 import { cn } from "@/lib/utils/cn";
+import { isIos, isStandalone } from "@/lib/pwa/device";
 import {
   listPushDevicesAction,
   removePushSubscriptionAction,
@@ -24,18 +25,6 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
-}
-
-function isIos(): boolean {
-  const ua = navigator.userAgent;
-  return /iPad|iPhone|iPod/.test(ua) || (ua.includes("Mac") && navigator.maxTouchPoints > 1);
-}
-
-function isStandalone(): boolean {
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
 }
 
 function deviceLabel(): string {

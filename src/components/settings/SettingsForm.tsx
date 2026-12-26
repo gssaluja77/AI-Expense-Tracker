@@ -14,9 +14,11 @@ import {
   AlertCircle,
   Download,
   Palette,
+  Smartphone,
   HandCoins,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { InstallRow } from "@/components/pwa/InstallApp";
 import { ThemePicker } from "@/components/ThemeToggle";
 import { SUPPORTED_CURRENCIES } from "@/lib/constants/currencies";
 import { saveSettingsAction, type SettingsActionState } from "@/actions/settings";
@@ -264,6 +266,11 @@ export function SettingsForm({
           <Label sub="System follows your device setting. Saved on this device.">Theme</Label>
           <ThemePicker />
         </Row>
+      </SectionCard>
+
+      {/* ── Install on this device ── */}
+      <SectionCard icon={Smartphone} title="App">
+        <InstallRow />
       </SectionCard>
 
       {/* ── Currency & Locale ── */}

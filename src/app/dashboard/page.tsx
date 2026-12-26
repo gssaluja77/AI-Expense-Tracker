@@ -19,6 +19,7 @@ import { listUserCategories } from "@/lib/transactions/queries";
 import { getDashboardOverview } from "@/lib/dashboard/queries";
 import { DashboardQuickActions } from "@/components/dashboard/DashboardQuickActions";
 import { DashboardNlpEntry } from "@/components/dashboard/DashboardNlpEntry";
+import { InstallCard } from "@/components/pwa/InstallApp";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
 
 // The overview is dynamic per user and cached in Redis (5 min TTL). No need
@@ -76,6 +77,8 @@ export default async function DashboardPage() {
           categorySuggestions={categorySuggestions}
         />
       </div>
+
+      <InstallCard />
 
       <section className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4 lg:grid-cols-4">
         <StatCard
