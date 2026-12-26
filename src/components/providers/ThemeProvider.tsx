@@ -39,6 +39,11 @@ function applyTheme(theme: ResolvedTheme) {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
+  // The phone's status bar follows the theme picked here, not the device's.
+  // Same colours as `viewport.themeColor` in src/app/layout.tsx.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.setAttribute("content", theme === "dark" ? "#0b1220" : "#ffffff");
+  });
 }
 
 /**

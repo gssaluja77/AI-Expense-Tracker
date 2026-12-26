@@ -13,7 +13,7 @@ An AI-powered, offline-capable PWA Expense Tracker. Built with Next.js 15 (App R
 | Smart Subscriptions | ✅ | Deterministic recurring-charge detection plus renewal emails. Monthly / yearly cost, a **Manage / cancel** link for each subscription (official pages for well-known services, or your own link), cancel / pause / ignore. |
 | Bill reminders | ✅ | "Upcoming bills" on the dashboard, plus a push reminder 3 days before a renewal. |
 | Push notifications | ✅ | Web Push for budget thresholds, new subscriptions, upcoming bills and Gmail imports. Works on Android and desktop, and on iOS 16.4+ once the app is added to the Home Screen. |
-| Only real money counts | ✅ | Self transfers and store-wallet money (e.g. Steam Community Market sales) stay in the history but out of every total. New sources are asked about once and remembered, or excluded with one click. |
+| Only real money counts | ✅ | Self transfers and store-wallet money (e.g. gift card or Google Play balance) stay in the history but out of every total. New sources are asked about once and remembered, or excluded with one click. |
 | Split expenses | ✅ | Split anything you paid with friends, see who owes you what, settle up per expense or per person, and send a ready-made WhatsApp reminder with your UPI ID. |
 | Chat with your Data | ✅ | Tool-calling chat over transactions, budgets, subscriptions and split balances. |
 | Budget Envelopes | ✅ | Category limits with progress tracking and push alerts. |

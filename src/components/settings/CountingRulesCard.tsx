@@ -26,8 +26,9 @@ export function CountingRulesCard({ rules }: { rules: CountingRuleItem[] }) {
       </div>
       <div className="space-y-3 px-5 py-4 text-sm text-slate-600 dark:text-slate-400">
         <p>
-          Self transfers and money that stays in a store wallet, like Steam Community Market sales, are kept in your
-          history but left out of totals automatically. To add your own, use the eye button next to any transaction.
+          Self transfers, and store credit that can never become cash, like a Google Play balance or gift cards, stay in
+          your history but are left out of totals. If we&apos;re not sure about something, we ask you once and remember.
+          To leave out anything else, open a transaction and choose “Don&apos;t count this”.
         </p>
         {rules.length ? (
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
