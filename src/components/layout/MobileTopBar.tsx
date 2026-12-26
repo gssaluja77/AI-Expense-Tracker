@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { LogOut } from "lucide-react";
 import { TrackFlowLogo } from "@/components/brand/TrackFlowLogo";
+import { RefreshButton } from "@/components/layout/RefreshButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { signOutAction } from "@/actions/auth";
 
@@ -52,6 +53,7 @@ export function MobileTopBar({ user }: MobileTopBarProps) {
             </span>
           </Link>
           <div className="flex items-center gap-2">
+            <RefreshButton />
             <ThemeToggle className="h-10 w-10" />
             <div className="relative" ref={accountWrapRef}>
               <button

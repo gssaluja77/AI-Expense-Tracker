@@ -285,7 +285,6 @@ function FilterDialog({
           <label>
             <span className={labelClass}>Type</span>
             <select
-              autoFocus
               value={draft.type ?? ""}
               onChange={(e) => set({ type: (e.target.value || undefined) as TransactionFilters["type"] })}
               className={inputClass}
@@ -329,26 +328,32 @@ function FilterDialog({
 
           <label>
             <span className={labelClass}>From</span>
-            <input
-              name="from"
-              type="date"
-              value={draft.from ?? ""}
-              max={draft.to || undefined}
-              onChange={(e) => set({ from: e.target.value || undefined })}
-              className={inputClass}
-            />
+            <span className="relative block">
+              <input
+                name="from"
+                type="date"
+                value={draft.from ?? ""}
+                max={draft.to || undefined}
+                onChange={(e) => set({ from: e.target.value || undefined })}
+                className={inputClass}
+              />
+              {draft.from ? null : <span className="ios-date-hint">Any date</span>}
+            </span>
             <FieldError>{errors.from}</FieldError>
           </label>
           <label>
             <span className={labelClass}>To</span>
-            <input
-              name="to"
-              type="date"
-              value={draft.to ?? ""}
-              min={draft.from || undefined}
-              onChange={(e) => set({ to: e.target.value || undefined })}
-              className={inputClass}
-            />
+            <span className="relative block">
+              <input
+                name="to"
+                type="date"
+                value={draft.to ?? ""}
+                min={draft.from || undefined}
+                onChange={(e) => set({ to: e.target.value || undefined })}
+                className={inputClass}
+              />
+              {draft.to ? null : <span className="ios-date-hint">Any date</span>}
+            </span>
             <FieldError>{errors.to}</FieldError>
           </label>
         </div>

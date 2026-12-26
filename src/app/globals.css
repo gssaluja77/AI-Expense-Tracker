@@ -91,6 +91,22 @@ textarea[aria-invalid="true"] {
   inset: -0.75rem;
 }
 
+/* Empty date fields show nothing at all on iOS, so give them a hint there. */
+.ios-date-hint {
+  display: none;
+}
+@supports (-webkit-touch-callout: none) {
+  .ios-date-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding-left: 0.75rem;
+    color: #94a3b8;
+    pointer-events: none;
+  }
+}
+
 /* App-like touch behaviour. */
 a,
 button,
