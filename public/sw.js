@@ -8,9 +8,9 @@
  *  • Web Push: shows notifications and focuses / opens the app on tap.
  */
 
-const CACHE = "trackflow-v3";
+const CACHE = "trackflow-v5";
 const OFFLINE_URL = "/offline.html";
-const PRECACHE = [OFFLINE_URL, "/manifest.json", "/trackflow-icon-1024.png"];
+const PRECACHE = [OFFLINE_URL, "/manifest.json", "/icons/icon-192.png", "/icons/logo.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
@@ -68,8 +68,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/trackflow-icon-1024.png",
-      badge: "/trackflow-icon-1024.png",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
       tag: data.tag,
       renotify: Boolean(data.tag),
       data: { url: data.url || "/dashboard" },
@@ -97,7 +97,7 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("pushsubscriptionchange", () => {
   self.registration.showNotification("TrackFlow", {
     body: "Open TrackFlow to keep notifications working on this device.",
-    icon: "/trackflow-icon-1024.png",
+    icon: "/icons/icon-192.png",
     data: { url: "/dashboard/settings" },
   });
 });

@@ -45,7 +45,7 @@ export function BudgetCard({ budget, onEdit }: BudgetCardProps) {
     ? "text-rose-600 dark:text-rose-400"
     : approaching
       ? "text-amber-600 dark:text-amber-400"
-      : "text-emerald-600 dark:text-emerald-400";
+      : "text-emerald-700 dark:text-emerald-400";
 
   const handleArchiveToggle = () => {
     setMenuOpen(false);
@@ -76,9 +76,9 @@ export function BudgetCard({ budget, onEdit }: BudgetCardProps) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="truncate text-base font-semibold tracking-tight">
+            <h2 className="truncate text-base font-semibold tracking-tight">
               {budget.name}
-            </h3>
+            </h2>
             {budget.archived ? (
               <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-600 dark:bg-slate-800 dark:text-slate-400">
                 Archived

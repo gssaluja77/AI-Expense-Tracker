@@ -41,7 +41,7 @@ export { SUPPORTED_CURRENCIES, SUPPORTED_CURRENCY_CODES } from "@/lib/constants/
 export function formatMoney(
   amount: number,
   currency: string,
-  locale: string = typeof navigator !== "undefined" ? navigator.language : "en-IN"
+  locale = "en-IN" // same as formatCurrency
 ): string {
   try {
     return new Intl.NumberFormat(locale, {

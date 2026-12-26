@@ -40,7 +40,7 @@ export default function GlobalError({
               persists, check the server logs.
             </p>
             {error?.digest ? (
-              <p className="mt-3 rounded-lg bg-slate-950 px-3 py-2 font-mono text-xs text-slate-400">
+              <p className="mt-3 rounded-lg bg-slate-950 px-3 py-2 font-mono text-xs text-slate-500">
                 digest: {error.digest}
               </p>
             ) : null}

@@ -92,12 +92,12 @@ export function BudgetsView({ budgets, defaultCurrency }: BudgetsViewProps) {
                 </span>
               </p>
             </div>
-            <div className="text-right">
+            <div className="sm:text-right">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                {active.length} active {active.length === 1 ? "envelope" : "envelopes"}
+                {active.length} active {active.length === 1 ? "budget" : "budgets"}
               </p>
               <p className="mt-1 text-sm font-semibold text-slate-700 dark:text-slate-300">
-                {overallPercent}% used
+                {Math.round(overall * 100)}% used
               </p>
             </div>
           </div>
@@ -174,7 +174,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
       </div>
       <p className="mt-4 text-base font-semibold">No budgets yet</p>
       <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600 dark:text-slate-400">
-        Create a category envelope to track spending in real time. We&apos;ll
+        Set a spending limit for a category and watch it fill up as you spend. We&apos;ll
         warn you when you approach the limit.
       </p>
       <button

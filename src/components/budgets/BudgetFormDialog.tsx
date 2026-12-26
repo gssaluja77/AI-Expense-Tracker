@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useId, useState } from "react";
-import { useFormStatus } from "react-dom";
+import { useEffect, useId, useState, useTransition } from "react";
 import { X } from "lucide-react";
+import { useFormErrors } from "@/lib/hooks/useFormErrors";
+import { FieldError } from "@/components/ui/FieldError";
+import { LIMITS, validateBudget } from "@/lib/validation/forms";
 import { cn } from "@/lib/utils/cn";
 import {
   createBudget,
@@ -27,44 +29,43 @@ const EMPTY_RESULT: BudgetActionResult = { ok: false };
 
 /**
  * Modal form used for both creating a new envelope and editing an existing
- * one. The form binds directly to the matching server action via
- * {@link useActionState} so the submission happens without any custom fetch
- * or JSON plumbing.
+ * one. Checked in the browser first, then saved with the server action.
  */
-export function BudgetFormDialog({
-  open,
-  onClose,
-  initial,
-  defaultCurrency,
-}: BudgetFormDialogProps) {
+export function BudgetFormDialog(props: BudgetFormDialogProps) {
+  // Mounted fresh each time, so nothing carries over from the last budget.
+  return props.open ? <BudgetFormBody {...props} /> : null;
+}
+
+function BudgetFormBody({ onClose, initial, defaultCurrency }: BudgetFormDialogProps) {
   const isEdit = Boolean(initial);
-  const action = isEdit ? updateBudget.bind(null, initial!.id) : createBudget;
-  const [state, formAction] = useActionState(action, EMPTY_RESULT);
-  const [period, setPeriod] = useState<BudgetSummary["period"]>(
-    initial?.period ?? "monthly"
-  );
+  const [result, setResult] = useState<BudgetActionResult>(EMPTY_RESULT);
+  const [pending, startTransition] = useTransition();
+  const [period, setPeriod] = useState<BudgetSummary["period"]>(initial?.period ?? "monthly");
+  const { errors, check, formProps } = useFormErrors(validateBudget);
+  const errorFor = (name: string) => errors[name] ?? result.fieldErrors?.[name];
   const titleId = useId();
 
-  useEffect(() => {
-    if (open) setPeriod(initial?.period ?? "monthly");
-  }, [open, initial]);
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!check(e.currentTarget)) return;
+    const data = new FormData(e.currentTarget);
+    data.set("alertThreshold", String(Number(data.get("alertPercent")) / 100));
+    startTransition(async () => {
+      const res = initial
+        ? await updateBudget(initial.id, undefined, data)
+        : await createBudget(undefined, data);
+      if (res.ok) onClose();
+      else setResult(res);
+    });
+  };
 
   useEffect(() => {
-    if (state?.ok) onClose();
-  }, [state, onClose]);
-
-  useEffect(() => {
-    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  const fe = state?.fieldErrors ?? {};
+  }, [onClose]);
 
   return (
     <div
@@ -91,29 +92,27 @@ export function BudgetFormDialog({
           </button>
         </div>
 
-        <form action={formAction} className="space-y-4 px-5 py-5">
-          <Field label="Name" error={fe.name}>
+        <form {...formProps} onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
+          <Field label="Name" error={errorFor("name")}>
             <input
               name="name"
               type="text"
-              required
-              maxLength={80}
+              maxLength={LIMITS.budgetName}
               placeholder="e.g. Weekend dining"
               defaultValue={initial?.name ?? ""}
-              className={inputClass(!!fe.name)}
+              className={inputClass(!!errorFor("name"))}
             />
           </Field>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Category" error={fe.category}>
+            <Field label="Category" error={errorFor("category")}>
               <input
                 name="category"
                 type="text"
-                required
                 list="budget-category-options"
                 defaultValue={initial?.category ?? ""}
                 placeholder="Pick or type"
-                className={inputClass(!!fe.category)}
+                className={inputClass(!!errorFor("category"))}
               />
               <datalist id="budget-category-options">
                 {SUGGESTED_CATEGORIES.map((c) => (
@@ -122,7 +121,7 @@ export function BudgetFormDialog({
               </datalist>
             </Field>
 
-            <Field label="Period" error={fe.period}>
+            <Field label="Period" error={errorFor("period")}>
               <select
                 name="period"
                 required
@@ -130,7 +129,7 @@ export function BudgetFormDialog({
                 onChange={(e) =>
                   setPeriod(e.target.value as BudgetSummary["period"])
                 }
-                className={inputClass(!!fe.period)}
+                className={inputClass(!!errorFor("period"))}
               >
                 {BUDGET_PERIODS.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -142,27 +141,27 @@ export function BudgetFormDialog({
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Limit" error={fe.limit}>
+            <Field label="Limit" error={errorFor("limit")}>
               <input
                 name="limit"
                 type="number"
                 min={1}
                 step="0.01"
-                required
+                inputMode="decimal"
                 placeholder="5000"
                 defaultValue={initial?.limit ?? ""}
-                className={inputClass(!!fe.limit)}
+                className={inputClass(!!errorFor("limit"))}
               />
             </Field>
 
-            <Field label="Currency" error={fe.currency}>
+            <Field label="Currency" error={errorFor("currency")}>
               <select
                 name="currency"
                 defaultValue={normalizeCurrency(
                   initial?.currency,
                   normalizeCurrency(defaultCurrency)
                 )}
-                className={inputClass(!!fe.currency)}
+                className={inputClass(!!errorFor("currency"))}
               >
                 {SUPPORTED_CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -174,59 +173,49 @@ export function BudgetFormDialog({
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Start date" error={fe.startDate}>
+            <Field label="Start date" error={errorFor("startDate")}>
               <input
                 name="startDate"
                 type="date"
-                required
                 defaultValue={toDateInput(initial?.startDate) ?? todayIso()}
-                className={inputClass(!!fe.startDate)}
+                className={inputClass(!!errorFor("startDate"))}
               />
             </Field>
 
             {period === "custom" ? (
-              <Field label="End date" error={fe.endDate}>
+              <Field label="End date" error={errorFor("endDate")}>
                 <input
                   name="endDate"
                   type="date"
-                  required
                   defaultValue={toDateInput(initial?.endDate) ?? ""}
-                  className={inputClass(!!fe.endDate)}
+                  className={inputClass(!!errorFor("endDate"))}
                 />
               </Field>
             ) : (
-              <Field
-                label="Alert at"
-                hint="0.8 = alert at 80% of the limit"
-                error={fe.alertThreshold}
-              >
+              <Field label="Alert me at (%)" hint="We tell you when this much is used" error={errorFor("alertPercent")}>
                 <input
-                  name="alertThreshold"
+                  name="alertPercent"
                   type="number"
-                  min={0}
-                  max={1}
-                  step="0.05"
-                  defaultValue={initial?.alertThreshold ?? 0.8}
-                  className={inputClass(!!fe.alertThreshold)}
+                  inputMode="numeric"
+                  min={1}
+                  max={100}
+                  defaultValue={Math.round((initial?.alertThreshold ?? 0.8) * 100)}
+                  className={inputClass(!!errorFor("alertPercent"))}
                 />
               </Field>
             )}
           </div>
 
           {period === "custom" ? (
-            <Field
-              label="Alert at"
-              hint="0.8 = alert at 80% of the limit"
-              error={fe.alertThreshold}
-            >
+            <Field label="Alert me at (%)" hint="We tell you when this much is used" error={errorFor("alertPercent")}>
               <input
-                name="alertThreshold"
+                name="alertPercent"
                 type="number"
-                min={0}
-                max={1}
-                step="0.05"
-                defaultValue={initial?.alertThreshold ?? 0.8}
-                className={inputClass(!!fe.alertThreshold)}
+                inputMode="numeric"
+                min={1}
+                max={100}
+                defaultValue={Math.round((initial?.alertThreshold ?? 0.8) * 100)}
+                className={inputClass(!!errorFor("alertPercent"))}
               />
             </Field>
           ) : null}
@@ -241,9 +230,9 @@ export function BudgetFormDialog({
             Roll over unused amount to next period
           </label>
 
-          {state?.error ? (
+          {result.error && !Object.keys(errors).length ? (
             <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-              {state.error}
+              {result.error}
             </p>
           ) : null}
 
@@ -255,24 +244,17 @@ export function BudgetFormDialog({
             >
               Cancel
             </button>
-            <SubmitButton isEdit={isEdit} />
+            <button
+              type="submit"
+              disabled={pending}
+              className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {pending ? "Saving..." : isEdit ? "Save changes" : "Create budget"}
+            </button>
           </div>
         </form>
       </div>
     </div>
-  );
-}
-
-function SubmitButton({ isEdit }: { isEdit: boolean }) {
-  const { pending } = useFormStatus();
-  return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      {pending ? "Saving..." : isEdit ? "Save changes" : "Create budget"}
-    </button>
   );
 }
 
@@ -294,9 +276,7 @@ function Field({
       </span>
       {children}
       {error ? (
-        <span className="mt-1 block text-xs text-rose-600 dark:text-rose-400">
-          {error}
-        </span>
+        <FieldError>{error}</FieldError>
       ) : hint ? (
         <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
           {hint}

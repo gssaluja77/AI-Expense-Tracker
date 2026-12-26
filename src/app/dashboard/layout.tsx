@@ -1,10 +1,17 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { DialogFocus } from "@/components/ui/DialogFocus";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MobileTopBar } from "@/components/layout/MobileTopBar";
 import { PendingReviewBanner } from "@/components/inbox/PendingReviewBanner";
 import { getInboxPulse, scheduleBackgroundSyncIfStale } from "@/lib/gmail/queries";
+
+// Private pages: never in search results.
+export const metadata = {
+  title: { default: "Overview", template: "%s | TrackFlow" },
+  robots: { index: false, follow: false },
+};
 
 export default async function DashboardLayout({
   children,
@@ -25,17 +32,27 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex min-h-dvh">
+      {/* First stop for keyboard users: past the menu, straight to the page. */}
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to content
+      </a>
+      <DialogFocus />
       <Sidebar user={user} />
       {/* Mobile: lock column to viewport so header + bottom nav stay put while only <main> scrolls. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col max-md:h-dvh max-md:max-h-dvh md:min-h-dvh">
         <MobileTopBar user={user} />
         <main
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-24 md:overflow-visible md:px-8 md:pb-10 md:pt-8 max-md:pt-[calc(1rem+max(0.75rem,env(safe-area-inset-top,0px))+3.75rem+1px)]"
+          id="main"
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-y-auto outline-none overscroll-y-contain px-4 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:overflow-visible md:px-8 md:pb-10 md:pt-8 max-md:pt-[calc(1rem+max(0.75rem,env(safe-area-inset-top,0px))+3.75rem+1px)]"
         >
           <PendingReviewBanner initial={pulse} />
           {children}
         </main>
-        <BottomNav />
+        <BottomNav pendingReviews={pulse.count} />
       </div>
     </div>
   );

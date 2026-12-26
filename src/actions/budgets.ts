@@ -89,6 +89,12 @@ function parseFormData(formData: FormData): BudgetActionResult | z.infer<typeof 
     };
   }
 
+  const { period, startDate, endDate } = parsed.data;
+  if (period === "custom" && endDate! <= startDate) {
+    const message = "The end date must be after the start date.";
+    return { ok: false, error: message, fieldErrors: { endDate: message } };
+  }
+
   return parsed.data;
 }
 

@@ -77,7 +77,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
       description:
         "Fetch individual transactions matching the given filters. Use for " +
         "questions about specific purchases, recent activity, or to inspect " +
-        "a handful of rows. Do NOT use for totals — prefer `summarizeSpending` " +
+        "a handful of rows. Do NOT use for totals, prefer `summarizeSpending` " +
         "to avoid streaming large result sets.",
       parameters: z.object({
         ...dateRangeShape,
@@ -128,18 +128,38 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
         }
         if (text) filter.$text = { $search: text };
 
-        const docs = await Transaction.find(filter)
+        // Totals cover every match, so the answer is right even when only the
+        // newest rows are listed.
+        const totalsQuery = Transaction.aggregate<{ _id: string; total: number; count: number }>([
+          { $match: filter },
+          {
+            $group: {
+              _id: { $ifNull: ["$uncounted.was", "$type"] },
+              total: { $sum: "$baseAmount" },
+              count: { $sum: 1 },
+            },
+          },
+        ]);
+        const docsQuery = Transaction.find(filter)
           .sort({ date: -1 })
           .limit(limit)
           .select(
             "date amount currency baseAmount type uncounted category subcategory merchant description paymentMethod tags"
           )
           .lean();
+        const [docs, totals] = await Promise.all([docsQuery, totalsQuery]);
+        const matched = totals.reduce((n, t) => n + t.count, 0);
 
         return {
           baseCurrency,
-          count: docs.length,
-          truncated: docs.length === limit,
+          listed: docs.length,
+          matched,
+          truncated: matched > docs.length,
+          totalsForAllMatches: totals.map((t) => ({
+            type: t._id,
+            total: Number(t.total.toFixed(2)),
+            count: t.count,
+          })),
           transactions: docs.map((d) => ({
             id: String(d._id),
             date: d.date.toISOString(),
@@ -307,8 +327,8 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
     proposeTransaction: tool({
       description:
         "Draft a new transaction from what the user just described (text " +
-        "NLP entry) and show it to them for review. USE THIS — and only " +
-        "this — when the user asks to add / log / record / save a new " +
+        "NLP entry) and show it to them for review. USE THIS, and only " +
+        "this, when the user asks to add / log / record / save a new " +
         "expense, income, or transfer. Extract the amount, merchant, " +
         "category, date, and any other details you can confidently infer. " +
         "NEVER claim the transaction was saved; the user must confirm the " +
@@ -324,7 +344,7 @@ export function createChatTools({ appUserId, baseCurrency }: ChatToolsContext) {
         "Convert a numeric amount from the user's base currency into INR, USD, or EUR " +
         "using the app's exchange-rate service. Use when the user asks for figures " +
         `in another currency (e.g. "show that in USD"). All other tools return ` +
-        `amounts in ${baseCurrency} first — call this after you have the base-currency ` +
+        `amounts in ${baseCurrency} first. Call this after you have the base-currency ` +
         "number you want to translate.",
       parameters: z.object({
         amount: z

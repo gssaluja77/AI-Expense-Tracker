@@ -37,7 +37,7 @@ export function getCurrentPeriodWindow(
       return {
         start,
         end,
-        label: `${formatDay(start)} – ${formatDay(end)}`,
+        label: `${formatDay(start)} - ${formatDay(end)}`,
       };
     }
   }

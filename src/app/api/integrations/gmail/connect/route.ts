@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { getCurrentUser } from "@/lib/auth/session";
 import { signPayload } from "@/lib/crypto/secrets";
+import { isGmailFull } from "@/lib/gmail/capacity";
 import { appOrigin, buildGmailAuthUrl, gmailRedirectUri, isGmailConfigured } from "@/lib/gmail/oauth";
 
 export const runtime = "nodejs";
@@ -39,6 +40,10 @@ export async function GET(req: NextRequest) {
   }
   if (!isGmailConfigured()) {
     return NextResponse.redirect(new URL("/dashboard/settings?gmail=not_configured", origin));
+  }
+
+  if (await isGmailFull(user.appUserId)) {
+    return NextResponse.redirect(new URL("/dashboard/settings?gmail=full", origin));
   }
 
   const requested = Number(req.nextUrl.searchParams.get("days"));

@@ -13,8 +13,8 @@ const config: Config = {
           300: "#8ecbff",
           400: "#59afff",
           500: "#3091ff",
-          600: "#1a73f5",
-          700: "#145ce0",
+          600: "#1668e3",
+          700: "#1257cf",
           800: "#174bb5",
           900: "#19438f",
           950: "#102a5a",
@@ -28,6 +28,9 @@ const config: Config = {
         // as backgrounds there).
         slate: {
           950: "#0b1220",
+          // A touch darker than the default, so small grey text is readable on
+          // grey panels too (contrast 4.5:1, WCAG AA). Dark mode: globals.css.
+          500: "#5d6c83",
         },
       },
       fontFamily: {

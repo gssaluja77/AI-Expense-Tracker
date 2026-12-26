@@ -8,9 +8,9 @@
  */
 
 export const SUPPORTED_CURRENCIES = [
-  { code: "INR", label: "INR — Indian Rupee", symbol: "₹" },
-  { code: "USD", label: "USD — US Dollar", symbol: "$" },
-  { code: "EUR", label: "EUR — Euro", symbol: "€" },
+  { code: "INR", label: "INR (Indian Rupee)", symbol: "₹" },
+  { code: "USD", label: "USD (US Dollar)", symbol: "$" },
+  { code: "EUR", label: "EUR (Euro)", symbol: "€" },
 ] as const;
 
 export type SupportedCurrencyCode = (typeof SUPPORTED_CURRENCIES)[number]["code"];

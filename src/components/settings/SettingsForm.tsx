@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, startTransition } from "react";
+import { useFormErrors } from "@/lib/hooks/useFormErrors";
+import { FieldError } from "@/components/ui/FieldError";
+import { validateSettings } from "@/lib/validation/forms";
 import Image from "next/image";
 import {
   User as UserIcon,
@@ -44,9 +47,26 @@ function SectionCard({
   );
 }
 
-function Row({ children, className }: { children: React.ReactNode; className?: string }) {
+function Row({
+  children,
+  className,
+  stack,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  /** Put a wide control under its label on phones. */
+  stack?: boolean;
+}) {
   return (
-    <div className={cn("flex items-center justify-between gap-4 px-5 py-4", className)}>
+    <div
+      className={cn(
+        "px-5 py-4",
+        stack
+          ? "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+          : "flex items-center justify-between gap-4",
+        className
+      )}
+    >
       {children}
     </div>
   );
@@ -56,17 +76,19 @@ function Label({ children, sub }: { children: React.ReactNode; sub?: string }) {
   return (
     <div className="min-w-0 flex-1">
       <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{children}</p>
-      {sub && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-500">{sub}</p>}
+      {sub && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{sub}</p>}
     </div>
   );
 }
 
 function Toggle({
   name,
+  label,
   checked,
   onChange,
 }: {
   name: string;
+  label: string;
   checked: boolean;
   onChange: (val: boolean) => void;
 }) {
@@ -76,10 +98,11 @@ function Toggle({
       <button
         type="button"
         role="switch"
+        aria-label={label}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={cn(
-          "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200",
+          "tap-target relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 dark:ring-offset-slate-900",
           checked ? "bg-brand-600" : "bg-slate-200 dark:bg-slate-700"
         )}
@@ -97,18 +120,21 @@ function Toggle({
 
 function SelectField({
   name,
+  label,
   defaultValue,
   options,
 }: {
   name: string;
+  label: string;
   defaultValue: string;
   options: { value: string; label: string }[];
 }) {
   return (
     <select
       name={name}
+      aria-label={label}
       defaultValue={defaultValue}
-      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+      className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:w-auto sm:max-w-[60%]"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -127,15 +153,15 @@ const LOCALES = [
 ];
 
 const TIMEZONES = [
-  { value: "Asia/Kolkata", label: "Asia/Kolkata — IST (UTC+5:30)" },
-  { value: "America/New_York", label: "America/New_York — EST (UTC-5)" },
-  { value: "America/Los_Angeles", label: "America/Los_Angeles — PST (UTC-8)" },
-  { value: "America/Chicago", label: "America/Chicago — CST (UTC-6)" },
-  { value: "Europe/London", label: "Europe/London — GMT (UTC+0)" },
-  { value: "Europe/Paris", label: "Europe/Paris — CET (UTC+1)" },
-  { value: "Asia/Singapore", label: "Asia/Singapore — SGT (UTC+8)" },
-  { value: "Asia/Tokyo", label: "Asia/Tokyo — JST (UTC+9)" },
-  { value: "Australia/Sydney", label: "Australia/Sydney — AEDT (UTC+11)" },
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (IST, UTC+5:30)" },
+  { value: "America/New_York", label: "America/New_York (EST, UTC-5)" },
+  { value: "America/Los_Angeles", label: "America/Los_Angeles (PST, UTC-8)" },
+  { value: "America/Chicago", label: "America/Chicago (CST, UTC-6)" },
+  { value: "Europe/London", label: "Europe/London (GMT, UTC+0)" },
+  { value: "Europe/Paris", label: "Europe/Paris (CET, UTC+1)" },
+  { value: "Asia/Singapore", label: "Asia/Singapore (SGT, UTC+8)" },
+  { value: "Asia/Tokyo", label: "Asia/Tokyo (JST, UTC+9)" },
+  { value: "Australia/Sydney", label: "Australia/Sydney (AEDT, UTC+11)" },
 ];
 
 /* ── main form ────────────────────────────────────────────────── */
@@ -163,6 +189,14 @@ export function SettingsForm({
   const [notifBill, setNotifBill] = useState(user.preferences.notifyOnPredictedBill);
   const [notifEmail, setNotifEmail] = useState(user.preferences.notifyOnEmailImport ?? true);
 
+  const { errors, check, formProps } = useFormErrors(validateSettings);
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!check(e.currentTarget)) return;
+    const data = new FormData(e.currentTarget);
+    startTransition(() => formAction(data));
+  };
+
   const feedbackRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (state.success || state.error) {
@@ -171,8 +205,8 @@ export function SettingsForm({
   }, [state]);
 
   return (
-    <div className="space-y-8">
-    <form action={formAction} className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
+    <form {...formProps} onSubmit={handleSubmit} className="space-y-5 sm:space-y-8">
       {/* Feedback banner */}
       {(state.success || state.error) && (
         <div
@@ -196,28 +230,29 @@ export function SettingsForm({
       {/* ── Profile ── */}
       <SectionCard icon={UserIcon} title="Profile">
         <Row>
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             {user.image ? (
               <Image
                 src={user.image}
                 alt={user.name ?? "Avatar"}
                 width={44}
                 height={44}
-                className="h-11 w-11 rounded-full object-cover"
+                className="h-11 w-11 shrink-0 rounded-full object-cover"
               />
             ) : (
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-100 text-lg font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 text-lg font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
                 {(user.name ?? user.email)[0].toUpperCase()}
               </span>
             )}
-            <div>
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                {user.name ?? "—"}
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {user.name ?? "No name"}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{user.email}</p>
+              <p className="truncate text-xs text-slate-500 dark:text-slate-400">{user.email}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 sm:hidden">Managed by Google / Facebook</p>
             </div>
           </div>
-          <p className="shrink-0 text-xs text-slate-400 dark:text-slate-500">
+          <p className="hidden shrink-0 text-xs text-slate-500 dark:text-slate-400 sm:block">
             Managed by Google / Facebook
           </p>
         </Row>
@@ -225,7 +260,7 @@ export function SettingsForm({
 
       {/* ── Appearance (saved on this device, applies immediately) ── */}
       <SectionCard icon={Palette} title="Appearance">
-        <Row className="flex-wrap">
+        <Row stack>
           <Label sub="System follows your device setting. Saved on this device.">Theme</Label>
           <ThemePicker />
         </Row>
@@ -233,43 +268,48 @@ export function SettingsForm({
 
       {/* ── Currency & Locale ── */}
       <SectionCard icon={Globe} title="Currency & Locale">
-        <Row>
+        <Row stack>
           <Label sub="All transactions are converted to this currency for reporting">
             Base currency
           </Label>
           <SelectField
             name="baseCurrency"
+            label="Base currency"
             defaultValue={user.baseCurrency}
             options={SUPPORTED_CURRENCIES.map((c) => ({ value: c.code, label: c.label }))}
           />
         </Row>
-        <Row>
+        <Row stack>
           <Label sub="Affects date and number formatting throughout the app">
-            Language / locale
+            Language and format
           </Label>
-          <SelectField name="locale" defaultValue={user.locale} options={LOCALES} />
+          <SelectField label="Language and format" name="locale" defaultValue={user.locale} options={LOCALES} />
         </Row>
-        <Row>
+        <Row stack>
           <Label sub="Used for relative date display and bill-due calculations">
             Time zone
           </Label>
-          <SelectField name="timeZone" defaultValue={user.timeZone} options={TIMEZONES} />
+          <SelectField label="Time zone" name="timeZone" defaultValue={user.timeZone} options={TIMEZONES} />
         </Row>
       </SectionCard>
 
       {/* ── Getting paid back ── */}
       <SectionCard icon={HandCoins} title="Splits">
-        <Row className="flex-wrap">
+        <Row stack>
           <Label sub="Added to the reminders you send friends, so they know where to pay">Your UPI ID</Label>
+          <div className="w-full sm:w-56">
           <input
             name="upiId"
+            aria-label="Your UPI ID"
             defaultValue={user.upiId ?? ""}
             placeholder="name@bank"
             autoCapitalize="none"
             autoComplete="off"
             spellCheck={false}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:w-56"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           />
+          <FieldError>{errors.upiId}</FieldError>
+          </div>
         </Row>
       </SectionCard>
 
@@ -277,10 +317,10 @@ export function SettingsForm({
       <SectionCard icon={Bell} title="Notifications">
         {pushRow}
         <Row>
-          <Label sub="Alert when a budget envelope reaches or exceeds its limit">
+          <Label sub="Alert when you get close to a budget limit or go over it">
             Budget exceeded
           </Label>
-          <Toggle name="notifyOnBudgetExceeded" checked={notifBudget} onChange={setNotifBudget} />
+          <Toggle label="Budget exceeded" name="notifyOnBudgetExceeded" checked={notifBudget} onChange={setNotifBudget} />
         </Row>
         <Row>
           <Label sub="Alert when a new recurring charge is detected">
@@ -288,6 +328,7 @@ export function SettingsForm({
           </Label>
           <Toggle
             name="notifyOnSubscriptionDetected"
+            label="Subscription detected"
             checked={notifSubscription}
             onChange={setNotifSubscription}
           />
@@ -296,13 +337,13 @@ export function SettingsForm({
           <Label sub="Reminder 3 days before a subscription or bill renews">
             Predicted bill alert
           </Label>
-          <Toggle name="notifyOnPredictedBill" checked={notifBill} onChange={setNotifBill} />
+          <Toggle label="Predicted bill alert" name="notifyOnPredictedBill" checked={notifBill} onChange={setNotifBill} />
         </Row>
         <Row>
           <Label sub="Summary when new expenses are imported from Gmail">
             Gmail imports
           </Label>
-          <Toggle name="notifyOnEmailImport" checked={notifEmail} onChange={setNotifEmail} />
+          <Toggle label="Gmail imports" name="notifyOnEmailImport" checked={notifEmail} onChange={setNotifEmail} />
         </Row>
       </SectionCard>
 
@@ -311,7 +352,7 @@ export function SettingsForm({
         <button
           type="submit"
           disabled={pending}
-          className="rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-xl bg-brand-600 px-6 py-3 sm:w-auto sm:py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {pending ? "Saving…" : "Save changes"}
         </button>
@@ -322,20 +363,20 @@ export function SettingsForm({
 
     {/* ── Data export ── */}
     <SectionCard icon={Download} title="Your data">
-      <Row>
-        <Label sub="Download every transaction — open in Excel, Google Sheets, or another app">
+      <Row stack>
+        <Label sub="Download every transaction to open in Excel, Google Sheets, or another app">
           Export transactions
         </Label>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <a
             href="/api/export?format=csv"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             CSV
           </a>
           <a
             href="/api/export?format=json"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             JSON
           </a>
@@ -350,7 +391,7 @@ export function SettingsForm({
         <form action={signOutAction}>
           <button
             type="submit"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-950/50"
+            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-950/50"
           >
             Sign out
           </button>

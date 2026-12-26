@@ -7,6 +7,8 @@ import { AlertTriangle, CalendarClock, ExternalLink, ListFilter, Loader2, MoreHo
 import { cn } from "@/lib/utils/cn";
 import { usePagedList } from "@/lib/hooks/usePagedList";
 import { Pager } from "@/components/ui/Pager";
+import { FieldError } from "@/components/ui/FieldError";
+import { linkError, normalizeLink } from "@/lib/validation/forms";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
 import { rescanSubscriptionsAction, updateSubscriptionAction } from "@/actions/subscriptions";
 import type { SubscriptionItem, SubscriptionsSummary } from "@/lib/subscriptions/queries";
@@ -45,22 +47,24 @@ export function SubscriptionsView({ summary, baseCurrency }: { summary: Subscrip
             Recurring charges detected from your transactions and renewal emails.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
         <Link
           href="/dashboard/transactions?show=subscriptions"
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
         >
           <ListFilter className="h-4 w-4" />
-          All subscription charges
+          <span className="sm:hidden">All charges</span>
+          <span className="hidden sm:inline">All subscription charges</span>
         </Link>
         <button
           type="button"
           onClick={rescan}
           disabled={pending}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
         >
           {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
-          Scan for subscriptions
+          <span className="sm:hidden">Scan</span>
+          <span className="hidden sm:inline">Scan for subscriptions</span>
         </button>
         </div>
       </div>
@@ -69,7 +73,7 @@ export function SubscriptionsView({ summary, baseCurrency }: { summary: Subscrip
         <p className="mb-4 rounded-xl bg-slate-100 px-4 py-2.5 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">{message}</p>
       ) : null}
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 [&>:last-child]:col-span-2 sm:[&>:last-child]:col-span-1">
         <Tile label="Per month" value={formatCurrency(summary.monthlyTotal, baseCurrency)} />
         <Tile label="Per year" value={formatCurrency(summary.yearlyTotal, baseCurrency)} />
         <Tile label="Active" value={String(summary.activeCount)} />
@@ -111,9 +115,9 @@ export function SubscriptionsView({ summary, baseCurrency }: { summary: Subscrip
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
       <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="mt-2 text-2xl font-bold tabular-nums">{value}</p>
+      <p className="mt-1.5 truncate text-[clamp(0.95rem,4.8vw,1.5rem)] font-bold tabular-nums sm:mt-2">{value}</p>
     </div>
   );
 }
@@ -123,6 +127,7 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
   const [pending, startTransition] = useTransition();
   const [menu, setMenu] = useState(false);
   const [editingLink, setEditingLink] = useState(false);
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState(sub.manageUrlSource === "custom" ? sub.manageUrl : "");
   const [error, setError] = useState<string | null>(null);
 
@@ -142,14 +147,14 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
   const chargesHref = `/dashboard/transactions?show=subscriptions&q=${encodeURIComponent(sub.merchant)}`;
 
   return (
-    <li className="px-5 py-4">
+    <li className="px-4 py-3.5 sm:px-5 sm:py-4">
     <div className="flex items-center gap-3">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-sm font-bold text-brand-700 dark:bg-brand-950/50 dark:text-brand-300">
+      <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl min-[360px]:flex bg-brand-50 text-sm font-bold text-brand-700 dark:bg-brand-950/50 dark:text-brand-300">
         {sub.merchant.charAt(0).toUpperCase()}
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 truncate font-medium">
-          {sub.merchant}
+          <span className="truncate">{sub.merchant}</span>
           {!sub.userConfirmed && sub.confidence < 0.7 ? (
             <span title="Based on few charges: check the billing cycle in the ⋯ menu" className="rounded-full bg-slate-100 px-1.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800">Possible</span>
           ) : null}
@@ -157,15 +162,15 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
             <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-medium capitalize text-slate-500 dark:bg-slate-800">{sub.status}</span>
           ) : null}
         </p>
-        <p className="flex items-center gap-1 truncate text-xs text-slate-500 dark:text-slate-400">
+        <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           {sub.overdue && sub.status === "active" ? (
             <>
-              <AlertTriangle className="h-3 w-3 text-amber-500" />
-              No charge since {sub.lastChargedAt ? formatDate(sub.lastChargedAt) : "—"} — cancelled?
+              <AlertTriangle className="mr-1 inline h-3 w-3 text-amber-500" />
+              No charge since {sub.lastChargedAt ? formatDate(sub.lastChargedAt) : "a while"}. Cancelled?
             </>
           ) : (
             <>
-              <CalendarClock className="h-3 w-3" />
+              <CalendarClock className="mr-1 hidden h-3 w-3 sm:inline" />
               {FREQ_LABEL[sub.frequency]}
               {sub.status === "active" && sub.nextExpected ? ` · next ~${formatDate(sub.nextExpected)}` : ""}
               {` · `}
@@ -190,8 +195,8 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
         <ExternalLink className="h-3.5 w-3.5" />
         {sub.manageUrlSource === "search" ? "How to cancel" : "Manage"}
       </a>
-      <div className="text-right">
-        <p className="font-semibold tabular-nums">{formatCurrency(sub.amount, sub.currency || baseCurrency)}</p>
+      <div className="shrink-0 text-right">
+        <p className="text-sm font-semibold tabular-nums sm:text-base">{formatCurrency(sub.amount, sub.currency || baseCurrency)}</p>
         {sub.frequency !== "monthly" ? (
           <p className="text-xs text-slate-500 tabular-nums">{formatCurrency(sub.monthlyCost, sub.currency || baseCurrency)}/mo</p>
         ) : null}
@@ -202,12 +207,15 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
           aria-label={`Options for ${sub.merchant}`}
           onClick={() => setMenu((m) => !m)}
           disabled={pending}
-          className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          className="-mr-2 inline-flex w-10 items-center justify-center rounded-lg p-2 text-slate-400 sm:mr-0 sm:w-auto hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
         >
           {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
         </button>
         {menu ? (
-          <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          <>
+          <button type="button" aria-label="Close menu" className="fixed inset-0 z-40 cursor-default bg-slate-900/60 sm:bg-transparent" onClick={() => setMenu(false)} />
+          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] text-base shadow-lg dark:border-slate-700 dark:bg-slate-900 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:mt-1 sm:max-h-none sm:w-52 sm:rounded-xl sm:p-1 sm:text-sm">
+            <p className="truncate px-3 pb-1 pt-2 text-lg font-semibold sm:hidden">{sub.merchant}</p>
             {sub.status !== "active" ? (
               <MenuItem onClick={() => update({ id: sub.id, status: "active" })}>Mark active</MenuItem>
             ) : (
@@ -230,11 +238,11 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
               href={sub.manageUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800 sm:hidden"
+              className="block w-full rounded-lg px-3 py-3 text-left hover:bg-slate-100 dark:hover:bg-slate-800 sm:hidden"
             >
               {sub.manageUrlSource === "search" ? "How to cancel ↗" : "Manage subscription ↗"}
             </a>
-            <Link href={chargesHref} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800">
+            <Link href={chargesHref} className="block w-full rounded-lg px-3 py-3 text-left hover:bg-slate-100 dark:hover:bg-slate-800 sm:py-2">
               View charges
             </Link>
             <MenuItem onClick={() => { setMenu(false); setEditingLink(true); }}>
@@ -245,22 +253,35 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
               Not a subscription
             </MenuItem>
           </div>
+          </>
         ) : null}
       </div>
     </div>
     {editingLink ? (
       <form
-        className="mt-3 flex flex-wrap items-center gap-2 pl-[3.25rem]"
+        className="mt-3 flex flex-wrap items-center gap-2 sm:pl-[3.25rem]"
         onSubmit={(e) => {
           e.preventDefault();
-          update({ id: sub.id, manageUrl: linkDraft.trim() }, () => setEditingLink(false));
+          const problem = linkError(linkDraft);
+          setLinkProblem(problem);
+          if (problem) return;
+          update({ id: sub.id, manageUrl: normalizeLink(linkDraft) }, () => setEditingLink(false));
         }}
       >
         <input
-          type="url"
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-label="Link to manage this subscription"
+          aria-invalid={Boolean(linkProblem)}
           value={linkDraft}
-          onChange={(e) => setLinkDraft(e.target.value)}
-          placeholder="https://… page where you manage or cancel it"
+          onChange={(e) => {
+            setLinkDraft(e.target.value);
+            if (linkProblem) setLinkProblem(linkError(e.target.value));
+          }}
+          placeholder="netflix.com/account"
           className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
           autoFocus
         />
@@ -272,9 +293,17 @@ function Row({ sub, baseCurrency }: { sub: SubscriptionItem; baseCurrency: strin
             Reset
           </button>
         ) : null}
-        <button type="button" onClick={() => setEditingLink(false)} className="rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <button type="button" onClick={() => {
+            setLinkProblem(null);
+            setEditingLink(false);
+          }} className="rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
           Cancel
         </button>
+        {linkProblem ? (
+          <div className="w-full">
+            <FieldError>{linkProblem}</FieldError>
+          </div>
+        ) : null}
       </form>
     ) : null}
     {error ? <p className="mt-2 pl-[3.25rem] text-xs text-rose-600 dark:text-rose-400">{error}</p> : null}
@@ -288,7 +317,7 @@ function MenuItem({ children, onClick, danger }: { children: React.ReactNode; on
       type="button"
       onClick={onClick}
       className={cn(
-        "block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800",
+        "block w-full rounded-lg px-3 py-3 text-left sm:py-2 hover:bg-slate-100 dark:hover:bg-slate-800",
         danger && "text-rose-600 dark:text-rose-400"
       )}
     >

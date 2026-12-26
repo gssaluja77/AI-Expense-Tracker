@@ -42,7 +42,7 @@ export function ThemePicker() {
     <div
       role="group"
       aria-label="Theme"
-      className="flex shrink-0 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+      className="flex w-full gap-1 rounded-xl sm:w-auto sm:shrink-0 bg-slate-100 p-1 dark:bg-slate-800"
     >
       {OPTIONS.map(({ value, label, icon: Icon }) => {
         const active = value === preference;
@@ -53,13 +53,13 @@ export function ThemePicker() {
             aria-pressed={active}
             onClick={() => setPreference(value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+              "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-1.5 sm:px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
               active
                 ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
             )}
           >
-            <Icon className="h-4 w-4" /> {label}
+            <Icon className="hidden h-4 w-4 min-[360px]:block" /> {label}
           </button>
         );
       })}

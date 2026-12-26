@@ -26,6 +26,9 @@ export default auth((req) => {
     pathname.startsWith("/privacy") ||
     pathname.startsWith("/data-deletion") ||
     pathname === "/offline.html" ||
+    pathname === "/robots.txt" ||
+    pathname === "/sitemap.xml" ||
+    pathname.startsWith("/opengraph-image") ||
     // Static assets (images, fonts, etc.) — always public
     /\.(?:png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot)$/i.test(pathname);
 

@@ -43,16 +43,16 @@ export function MobileTopBar({ user }: MobileTopBarProps) {
 
   return (
     <header className="fixed inset-x-0 top-0 z-20 bg-white/95 pt-[max(0.75rem,env(safe-area-inset-top,0px))] backdrop-blur md:hidden dark:bg-slate-950/95">
-      <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+      <div className="border-b border-slate-200 px-4 py-2 dark:border-slate-800">
         <div className="flex items-center justify-between">
-          <Link href="/dashboard" className="flex items-center gap-2">
-            <TrackFlowLogo size={30} className="shrink-0 shadow shadow-brand-600/30 rounded-lg" />
+          <Link href="/dashboard" className="flex min-h-10 items-center gap-2">
+            <TrackFlowLogo size={30} className="shrink-0" />
             <span className="text-base font-semibold tracking-tight">
               TrackFlow
             </span>
           </Link>
           <div className="flex items-center gap-2">
-            <ThemeToggle className="h-9 w-9" />
+            <ThemeToggle className="h-10 w-10" />
             <div className="relative" ref={accountWrapRef}>
               <button
                 type="button"
@@ -65,12 +65,12 @@ export function MobileTopBar({ user }: MobileTopBarProps) {
                   <Image
                     src={user.image}
                     alt={user.name || "User avatar"}
-                    width={32}
-                    height={32}
-                    className="h-8 w-8 rounded-full object-cover"
+                    width={40}
+                    height={40}
+                    className="h-10 w-10 rounded-full object-cover"
                   />
                 ) : (
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">
                     {(user.name || user.email || "?").charAt(0).toUpperCase()}
                   </span>
                 )}

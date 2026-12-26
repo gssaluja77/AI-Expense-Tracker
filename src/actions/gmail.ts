@@ -304,7 +304,7 @@ export async function restoreImportedEmailAction(importId: string): Promise<Gmai
       date: item.receivedAt.toISOString(),
     } as never;
   }
-  item.reason = "Restored by you — fill in the details";
+  item.reason = "Restored by you. Fill in the details";
   await item.save();
   revalidateAll();
   return { ok: true };

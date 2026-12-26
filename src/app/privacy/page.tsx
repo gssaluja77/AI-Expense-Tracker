@@ -1,22 +1,24 @@
 import Link from "next/link";
+import { SUPPORT_EMAIL } from "@/lib/site";
 import { TrackFlowLogo } from "@/components/brand/TrackFlowLogo";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: "Privacy Policy",
-  description: "TrackFlow privacy policy — how we collect, use, and protect your data.",
+  description: "TrackFlow privacy policy: how we collect, use, and protect your data.",
 };
 
 const LAST_UPDATED = "December 25, 2026";
 const APP_NAME = "TrackFlow";
-const CONTACT_EMAIL = "support@trackflow.app";
+const CONTACT_EMAIL = SUPPORT_EMAIL;
 
 export default function PrivacyPage() {
   return (
     <div className="min-h-dvh bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-200">
       <header className="border-b border-slate-200 px-6 py-4 dark:border-slate-800">
         <Link href="/" className="inline-flex items-center gap-2 font-semibold">
-          <TrackFlowLogo size={30} className="shrink-0 rounded-lg" />
+          <TrackFlowLogo size={30} className="shrink-0" />
           <span className="text-lg tracking-tight">{APP_NAME}</span>
         </Link>
       </header>
@@ -40,32 +42,32 @@ export default function PrivacyPage() {
           <p>We collect the following categories of information:</p>
           <ul className="mt-3 list-disc space-y-2 pl-5">
             <li>
-              <strong>Account information</strong> — your name, email address,
+              <strong>Account information</strong>: your name, email address,
               and profile picture, obtained via Google or Facebook OAuth when
               you sign in.
             </li>
             <li>
-              <strong>Financial data you enter</strong> — transactions,
+              <strong>Financial data you enter</strong>: transactions,
               categories, amounts, merchants, dates, notes, and budget limits
               that you create within the app.
             </li>
             <li>
-              <strong>Receipt images</strong> — photos or PDFs you upload for
-              OCR scanning. These are sent to Google Gemini for extraction and
+              <strong>Receipt images</strong>: photos or PDFs you upload for
+              us to read. These are sent to Google Gemini for extraction and
               are not stored permanently on our servers.
             </li>
             <li>
-              <strong>Push notification subscriptions</strong> — if you enable
+              <strong>Push notification subscriptions</strong>: if you enable
               notifications, your browser&rsquo;s push endpoint and keys, so
               we can send you alerts. Turn them off any time in Settings.
             </li>
             <li>
-              <strong>Split details</strong> — names (and amounts) of people
+              <strong>Split details</strong>: names (and amounts) of people
               you split expenses with, as you type them, and a phone number if you add one. We never
               contact them: reminders are sent by you, from your own apps.
             </li>
             <li>
-              <strong>Usage data</strong> — basic interaction logs used to
+              <strong>Usage data</strong>: basic interaction logs used to
               operate and improve the service (e.g. error traces).
             </li>
           </ul>
@@ -76,7 +78,7 @@ export default function PrivacyPage() {
             <li>To authenticate you and maintain your session.</li>
             <li>To store and display your financial data to you.</li>
             <li>
-              To power AI features — natural-language entry and receipt OCR
+              To power AI features: typing an expense in your own words and reading receipts
               (via Google Gemini API) and conversational queries over your own
               data.
             </li>
@@ -111,7 +113,7 @@ export default function PrivacyPage() {
             </li>
             <li>
               stores the resulting transactions plus each processed email&rsquo;s
-              sender, subject, date and a short snippet — never full emails or
+              sender, subject, date and a short snippet, never full emails or
               attachments;
             </li>
             <li>
@@ -151,7 +153,7 @@ export default function PrivacyPage() {
           </p>
           <ul className="mt-3 list-disc space-y-2 pl-5">
             <li>
-              <strong>Google OAuth</strong> — for sign-in. Governed by{" "}
+              <strong>Google OAuth</strong>: for sign-in. Governed by{" "}
               <a
                 href="https://policies.google.com/privacy"
                 target="_blank"
@@ -163,7 +165,7 @@ export default function PrivacyPage() {
               .
             </li>
             <li>
-              <strong>Facebook / Meta Login</strong> — for sign-in. Governed
+              <strong>Facebook / Meta Login</strong>: for sign-in. Governed
               by{" "}
               <a
                 href="https://www.facebook.com/privacy/policy/"
@@ -176,16 +178,16 @@ export default function PrivacyPage() {
               .
             </li>
             <li>
-              <strong>Google Gemini API</strong> — for AI-powered features.
+              <strong>Google Gemini API</strong>: for AI-powered features.
               Receipt images and natural-language text are sent to Gemini for
               processing.
             </li>
             <li>
-              <strong>MongoDB Atlas</strong> — cloud database where your data
+              <strong>MongoDB Atlas</strong>: cloud database where your data
               is stored securely.
             </li>
             <li>
-              <strong>Vercel</strong> — hosting platform.
+              <strong>Vercel</strong>: hosting platform.
             </li>
           </ul>
         </Section>
@@ -194,7 +196,7 @@ export default function PrivacyPage() {
           <p>
             Your data is retained for as long as your account is active. You
             may request deletion of your account and all associated data at any
-            time — see the{" "}
+            time. See the{" "}
             <Link
               href="/data-deletion"
               className="text-brand-600 underline dark:text-brand-400"

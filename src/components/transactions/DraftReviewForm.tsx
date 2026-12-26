@@ -3,12 +3,15 @@
 import { useState, useTransition } from "react";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useFormErrors } from "@/lib/hooks/useFormErrors";
+import { FieldError } from "@/components/ui/FieldError";
+import { validateTransaction } from "@/lib/validation/forms";
 import { toDateInputValue } from "@/lib/utils/format";
 import { createTransactionFromDraftAction } from "@/actions/transactions";
 import type {
   ConfirmedTransaction,
   DraftSource,
-  DraftTransaction,
+  ParsedDraft,
 } from "@/types/draft-transaction";
 import {
   SUPPORTED_CURRENCIES,
@@ -50,7 +53,7 @@ const SUGGESTED_CATEGORIES = [
 ];
 
 interface DraftReviewFormProps {
-  draft: DraftTransaction;
+  draft: ParsedDraft;
   baseCurrency: string;
   source: DraftSource;
   receipt?: ConfirmedTransaction["receipt"];
@@ -82,6 +85,7 @@ export function DraftReviewForm({
 }: DraftReviewFormProps) {
   const [form, setForm] = useState(() => draftToForm(draft, baseCurrency));
   const [pending, startTransition] = useTransition();
+  const { errors, check, formProps } = useFormErrors(validateTransaction);
   const [error, setError] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const confidencePct =
@@ -105,6 +109,7 @@ export function DraftReviewForm({
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    if (!check(e.currentTarget)) return;
     const confirmed = formToConfirmed(form, source, receipt);
     if (!confirmed) {
       setError("Amount and category are required.");
@@ -129,7 +134,7 @@ export function DraftReviewForm({
           compact ? "" : "shadow-sm"
         )}
       >
-        <span className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-white">
+        <span className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-700 text-white">
           <Check className="h-3.5 w-3.5" />
         </span>
         <div className="min-w-0">
@@ -150,6 +155,7 @@ export function DraftReviewForm({
 
   return (
     <form
+      {...formProps}
       onSubmit={handleSubmit}
       className={cn("space-y-3 rounded-2xl border p-4", chrome)}
     >
@@ -178,7 +184,7 @@ export function DraftReviewForm({
             onClick={onCancel}
             disabled={pending}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            aria-label="Discard draft"
+            aria-label={source === "email" ? "Back" : "Discard draft"}
           >
             <X className="h-4 w-4" />
           </button>
@@ -191,14 +197,15 @@ export function DraftReviewForm({
       />
 
       <div className="grid grid-cols-3 gap-2">
-        <Field label="Amount" className="col-span-2">
+        <Field label="Amount" className="col-span-2" error={errors.amount}>
           <input
+            name="amount"
             type="number"
             step="0.01"
             min="0"
             inputMode="decimal"
-            required
             value={form.amount}
+            autoFocus={draft.amount === undefined}
             onChange={(e) => update("amount", e.target.value)}
             className={inputClass()}
             placeholder="0.00"
@@ -219,10 +226,10 @@ export function DraftReviewForm({
         </Field>
       </div>
 
-      <Field label="Category">
+      <Field label="Category" error={errors.category}>
         <input
+          name="category"
           list="draft-review-categories"
-          required
           value={form.category}
           onChange={(e) => update("category", e.target.value)}
           className={inputClass()}
@@ -236,8 +243,9 @@ export function DraftReviewForm({
       </Field>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Field label="Merchant">
+        <Field label="Merchant" error={errors.merchant}>
           <input
+            name="merchant"
             type="text"
             value={form.merchant}
             onChange={(e) => update("merchant", e.target.value)}
@@ -245,8 +253,9 @@ export function DraftReviewForm({
             placeholder="Where?"
           />
         </Field>
-        <Field label="Date">
+        <Field label="Date" error={errors.date}>
           <input
+            name="date"
             type="date"
             value={form.date}
             onChange={(e) => update("date", e.target.value)}
@@ -262,7 +271,7 @@ export function DraftReviewForm({
             onChange={(e) => changeMethod((e.target.value || undefined) as FormState["paymentMethod"])}
             className={inputClass()}
           >
-            <option value="">—</option>
+            <option value="">Not set</option>
             {PAYMENT_METHODS.map((m) => (
               <option key={m} value={m}>
                 {PAYMENT_METHOD_LABELS[m]}
@@ -273,8 +282,9 @@ export function DraftReviewForm({
             <span className="text-[11px] text-slate-500">{SELF_TRANSFER_HINT}</span>
           ) : null}
         </Field>
-        <Field label="Description">
+        <Field label="Description" error={errors.description}>
           <input
+            name="description"
             type="text"
             value={form.description}
             onChange={(e) => update("description", e.target.value)}
@@ -319,7 +329,7 @@ export function DraftReviewForm({
             disabled={pending}
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            Discard
+            {source === "email" ? "Back" : "Discard"}
           </button>
         ) : null}
         <button
@@ -354,7 +364,7 @@ interface FormState {
   paymentMethod: ConfirmedTransaction["paymentMethod"];
 }
 
-function draftToForm(draft: DraftTransaction, fallbackCurrency: string): FormState {
+function draftToForm(draft: ParsedDraft, fallbackCurrency: string): FormState {
   return applySelfTransfer({
     type: draft.type ?? "expense",
     amount:
@@ -423,7 +433,7 @@ function TypeToggle({
           type="button"
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-lg px-2.5 py-1 transition",
+            "rounded-lg px-3 py-1 transition sm:px-2.5",
             value === o.value
               ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white"
               : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
@@ -440,8 +450,10 @@ function Field({
   label,
   children,
   className,
+  error,
 }: {
   label: string;
+  error?: string;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -451,6 +463,7 @@ function Field({
         {label}
       </span>
       {children}
+      <FieldError>{error}</FieldError>
     </label>
   );
 }

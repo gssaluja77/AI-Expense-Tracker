@@ -43,7 +43,45 @@ function deviceLabel(): string {
   return `${browser} on ${os}`;
 }
 
-export function PushDeviceRow({ vapidPublicKey }: { vapidPublicKey: string | null }) {
+/** True when the browser's subscription was made with a different server key. */
+function usesOtherKey(sub: PushSubscription, publicKey: string): boolean {
+  const current = sub.options.applicationServerKey;
+  if (!current) return false;
+  const a = new Uint8Array(current);
+  const b = urlBase64ToUint8Array(publicKey);
+  return a.length !== b.length || a.some((byte, i) => byte !== b[i]);
+}
+
+/**
+ * Register this device with the browser and our server. `fresh` throws away
+ * the browser's existing subscription first.
+ */
+async function registerDevice(publicKey: string, fresh = false): Promise<void> {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && (fresh || usesOtherKey(sub, publicKey))) {
+    await removePushSubscriptionAction(sub.endpoint).catch(() => undefined);
+    await sub.unsubscribe();
+    sub = null;
+  }
+  sub ??= await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+  });
+  const res = await savePushSubscriptionAction({ ...sub.toJSON(), label: deviceLabel() });
+  if (!res.ok) throw new Error(res.error);
+}
+
+/** Send a test; if this device's registration went stale, renew it once. */
+async function testDevice(publicKey: string) {
+  const first = await sendTestPushAction();
+  if (first.ok || !first.resubscribe) return first;
+  await registerDevice(publicKey, true);
+  return sendTestPushAction();
+}
+
+export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: string | null }) {
+  const vapidPublicKey = rawKey?.trim().replace(/^["']|["']$/g, "").replace(/=+$/, "") || null;
   const [state, setState] = useState<State>("loading");
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -56,9 +94,12 @@ export function PushDeviceRow({ vapidPublicKey }: { vapidPublicKey: string | nul
       if (Notification.permission === "denied") return setState("denied");
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
-      setState(sub ? "on" : "off");
-      // Keep the server copy fresh (browsers can rotate endpoints).
-      if (sub) await savePushSubscriptionAction({ ...sub.toJSON(), label: deviceLabel() });
+      if (!sub) return setState("off");
+      setState("on");
+      // Keep the server copy fresh: browsers rotate endpoints, keys change.
+      await registerDevice(vapidPublicKey).catch((err) =>
+        setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not register this device." })
+      );
     })().catch(() => setState("unsupported"));
   }, [vapidPublicKey]);
 
@@ -71,18 +112,10 @@ export function PushDeviceRow({ vapidPublicKey }: { vapidPublicKey: string | nul
           setState(permission === "denied" ? "denied" : "off");
           return;
         }
-        const reg = await navigator.serviceWorker.ready;
-        const sub =
-          (await reg.pushManager.getSubscription()) ??
-          (await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey!) as BufferSource,
-          }));
-        const res = await savePushSubscriptionAction({ ...sub.toJSON(), label: deviceLabel() });
-        if (!res.ok) throw new Error(res.error);
+        await registerDevice(vapidPublicKey!);
         setState("on");
-        const test = await sendTestPushAction();
-        setMessage(test.ok ? { tone: "ok", text: "Enabled — a test notification is on its way." } : { tone: "error", text: test.error });
+        const test = await testDevice(vapidPublicKey!);
+        setMessage(test.ok ? { tone: "ok", text: "Enabled. A test notification is on its way." } : { tone: "error", text: test.error });
       } catch (err) {
         setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not enable notifications." });
       }
@@ -102,31 +135,36 @@ export function PushDeviceRow({ vapidPublicKey }: { vapidPublicKey: string | nul
 
   const test = () =>
     startTransition(async () => {
-      const res = await sendTestPushAction();
-      setMessage(res.ok ? { tone: "ok", text: res.message ?? "Sent." } : { tone: "error", text: res.error });
+      setMessage(null);
+      try {
+        const res = await testDevice(vapidPublicKey!);
+        setMessage(res.ok ? { tone: "ok", text: res.message ?? "Sent." } : { tone: "error", text: res.error });
+      } catch (err) {
+        setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not send a test." });
+      }
     });
 
   const button =
-    "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-60";
+    "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-60";
 
   return (
     <div className="px-5 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
-            <Smartphone className="h-4 w-4" />
+            <Smartphone className="h-4 w-4 shrink-0" />
             Push notifications on this device
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
-            {state === "on" && "On — you'll get the alerts you switch on below."}
+            {state === "on" && "On. You'll get the alerts you switch on below."}
             {state === "off" && "Get alerts on your phone or computer, even when TrackFlow is closed."}
             {state === "denied" && "Blocked in your browser. Allow notifications for this site in browser settings, then reload."}
             {state === "unsupported" && "This browser doesn't support push notifications."}
-            {state === "unconfigured" && "Push isn't configured on the server yet (VAPID keys — see README)."}
+            {state === "unconfigured" && "Notifications aren't available yet."}
             {state === "loading" && "Checking…"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 [&>button]:flex-1 sm:[&>button]:flex-none">
           {state === "off" ? (
             <button type="button" onClick={enable} disabled={pending} className={cn(button, "bg-brand-600 text-white hover:bg-brand-700")}>
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
@@ -139,7 +177,7 @@ export function PushDeviceRow({ vapidPublicKey }: { vapidPublicKey: string | nul
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Send test
               </button>
-              <button type="button" onClick={disable} disabled={pending} className={cn(button, "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800")}>
+              <button type="button" onClick={disable} disabled={pending} className={cn(button, "border border-transparent bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 sm:bg-transparent sm:text-slate-500 sm:dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800")}>
                 Turn off
               </button>
             </>
@@ -156,7 +194,7 @@ export function PushDeviceRow({ vapidPublicKey }: { vapidPublicKey: string | nul
       ) : null}
 
       {message ? (
-        <p className={cn("mt-3 text-xs", message.tone === "ok" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+        <p className={cn("mt-3 text-xs", message.tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
           {message.text}
         </p>
       ) : null}

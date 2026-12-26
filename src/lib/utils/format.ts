@@ -36,7 +36,7 @@ export function formatDate(
   locale = "en-IN"
 ): string {
   const d = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "No date";
   return d.toLocaleDateString(locale, {
     day: "2-digit",
     month: "short",

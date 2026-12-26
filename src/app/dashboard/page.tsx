@@ -9,12 +9,10 @@ import {
   TrendingDown,
   Minus,
   CalendarClock,
-  Inbox,
   Users,
   EyeOff,
 } from "lucide-react";
 import { getUpcomingBills, type UpcomingBill } from "@/lib/subscriptions/queries";
-import { countPendingReviews } from "@/lib/gmail/queries";
 import { getSplitsSummary } from "@/lib/splits/queries";
 import { requireUser } from "@/lib/auth/session";
 import { listUserCategories } from "@/lib/transactions/queries";
@@ -32,11 +30,10 @@ export default async function DashboardPage() {
   const name =
     user.name?.split(" ")[0] || user.email.split("@")[0] || "there";
 
-  const [categorySuggestions, overview, upcomingBills, pendingReviews, splits] = await Promise.all([
+  const [categorySuggestions, overview, upcomingBills, splits] = await Promise.all([
     listUserCategories(user.appUserId),
     getDashboardOverview(user.appUserId, user.baseCurrency),
     getUpcomingBills(user.appUserId, 14).catch(() => [] as UpcomingBill[]),
-    countPendingReviews(user.appUserId).catch(() => 0),
     getSplitsSummary(user.appUserId).catch(() => ({ totalOwed: 0, people: [], transactions: [] })),
   ]);
 
@@ -51,8 +48,8 @@ export default async function DashboardPage() {
           Hi, {name}
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Here&apos;s a snapshot of your money. Add an expense by typing, scanning a
-          receipt, or importing a statement.
+          Here&apos;s a snapshot of your money. Add an expense by typing it or
+          snapping a receipt.
         </p>
       </div>
 
@@ -69,20 +66,7 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
 
-      {/* Mobile shortcuts to pages that don't fit in the bottom bar. */}
-      <div className="mt-4 grid grid-cols-2 gap-3 md:hidden">
-        <Link href="/dashboard/splits" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium dark:border-slate-800 dark:bg-slate-900">
-          <Users className="h-4 w-4 text-brand-600 dark:text-brand-300" /> Splits
-        </Link>
-        <Link href="/dashboard/inbox" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium dark:border-slate-800 dark:bg-slate-900">
-          <Inbox className="h-4 w-4 text-brand-600 dark:text-brand-300" /> Email inbox
-          {pendingReviews > 0 ? (
-            <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{pendingReviews}</span>
-          ) : null}
-        </Link>
-      </div>
-
-      <div className="mt-6">
+      <div className="mt-4 sm:mt-6">
         <DashboardNlpEntry baseCurrency={baseCurrency} />
       </div>
 
@@ -93,7 +77,7 @@ export default async function DashboardPage() {
         />
       </div>
 
-      <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4 lg:grid-cols-4">
         <StatCard
           icon={Wallet}
           label={thisMonth.label}
@@ -134,7 +118,7 @@ export default async function DashboardPage() {
         />
       </section>
 
-      <section className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <section className="mt-5 grid sm:mt-8 grid-cols-1 gap-5 lg:grid-cols-3">
         <RecentTransactionsCard
           transactions={recentTransactions}
           fallbackCurrency={baseCurrency}
@@ -162,12 +146,12 @@ function RecentTransactionsCard({
   fallbackCurrency: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Recent transactions</h2>
         <Link
           href="/dashboard/transactions"
-          className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
+          className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
         >
           View all
           <ArrowRight className="h-4 w-4" />
@@ -201,7 +185,7 @@ function RecentTransactionsCard({
                       isUncounted
                         ? "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
                         : isIncome
-                        ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                         : "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300"
                     }`}
                   >
@@ -226,7 +210,7 @@ function RecentTransactionsCard({
                 <span
                   className={`flex-none text-sm font-semibold tabular-nums ${
                     isIncome
-                      ? "text-emerald-600 dark:text-emerald-400"
+                      ? "text-emerald-700 dark:text-emerald-400"
                       : isUncounted
                         ? "text-slate-500 dark:text-slate-400"
                         : "text-slate-900 dark:text-slate-100"
@@ -247,12 +231,12 @@ function RecentTransactionsCard({
 function UpcomingBillsCard({ bills }: { bills: UpcomingBill[] }) {
   const total = bills.reduce((sum, b) => sum + b.amount, 0);
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Upcoming bills</h2>
         <Link
           href="/dashboard/subscriptions"
-          className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
+          className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
         >
           All
           <ArrowRight className="h-4 w-4" />
@@ -297,12 +281,12 @@ function BudgetsHighlightCard({
   fallbackCurrency: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Budget envelopes</h2>
+        <h2 className="text-lg font-semibold">Budgets</h2>
         <Link
           href="/dashboard/budgets"
-          className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
+          className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300"
         >
           Manage
           <ArrowRight className="h-4 w-4" />
@@ -383,14 +367,14 @@ function StatCard({
 }) {
   const iconTone =
     tone === "positive"
-      ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300"
+      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
       : tone === "negative"
         ? "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300"
         : "bg-brand-50 text-brand-600 dark:bg-brand-950/50 dark:text-brand-300";
 
   const deltaCls =
     deltaTone === "positive"
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-emerald-700 dark:text-emerald-400"
       : deltaTone === "negative"
         ? "text-rose-600 dark:text-rose-400"
         : "text-slate-500 dark:text-slate-400";
@@ -403,22 +387,22 @@ function StatCard({
         : Minus;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
           {label}
         </span>
         <span
-          className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconTone}`}
+          className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg min-[360px]:flex ${iconTone}`}
         >
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums">
+      <p className="mt-2 truncate text-[clamp(0.95rem,4.8vw,1.5rem)] font-bold tracking-tight tabular-nums sm:mt-3">
         {value}
       </p>
-      <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${deltaCls}`}>
-        <DeltaIcon className="h-3.5 w-3.5" />
+      <p className={`mt-1 flex items-start gap-1 text-xs font-medium ${deltaCls}`}>
+        <DeltaIcon className="mt-px h-3.5 w-3.5 shrink-0" />
         {emptyHint ?? delta}
       </p>
     </div>
@@ -445,7 +429,7 @@ function deltaTone(
 }
 
 function savingsRateLabel(income: number, savings: number): string {
-  if (income <= 0) return "—";
+  if (income <= 0) return "N/A";
   const rate = Math.round((savings / income) * 100);
   return `${rate}%`;
 }

@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import type { DraftTransaction } from "@/types/draft-transaction";
+import type { ParsedDraft } from "@/types/draft-transaction";
 import { DraftReviewForm } from "./DraftReviewForm";
 
 /**
@@ -19,7 +19,7 @@ import { DraftReviewForm } from "./DraftReviewForm";
  * Flow:
  *   1. User drops or picks an image (or uses the device camera on mobile).
  *   2. We POST it multipart to /api/transactions/parse.
- *   3. The returned {@link DraftTransaction} is rendered in the shared
+ *   3. The returned {@link ParsedDraft} is rendered in the shared
  *      {@link DraftReviewForm} alongside a side-by-side preview of the
  *      original image so the user can verify the extraction.
  *   4. Confirm persists via `createTransactionFromDraftAction`.
@@ -42,7 +42,7 @@ type Stage =
       kind: "review";
       file: File;
       previewUrl: string;
-      draft: DraftTransaction;
+      draft: ParsedDraft;
     }
   | { kind: "error"; file: File; previewUrl: string; message: string };
 
@@ -82,6 +82,17 @@ export function ReceiptScannerDialog({
 
   const parse = useCallback(
     async (file: File) => {
+      // iPhone photos (HEIC) sometimes arrive without a type.
+      const readable = /^(image\/|application\/pdf$)/.test(file.type) || /\.(heic|heif)$/i.test(file.name);
+      if (!readable || file.size === 0) {
+        setStage({
+          kind: "error",
+          file,
+          previewUrl: URL.createObjectURL(file),
+          message: readable ? "This file is empty. Try another one." : "Use a photo or a PDF of your receipt.",
+        });
+        return;
+      }
       if (file.size > MAX_BYTES) {
         setStage({
           kind: "error",
@@ -102,13 +113,13 @@ export function ReceiptScannerDialog({
           body: form,
         });
         const json = (await res.json()) as
-          | { draft: DraftTransaction }
+          | { draft: ParsedDraft }
           | { error: string };
         if (!res.ok || "error" in json) {
           throw new Error(
             "error" in json
               ? json.error
-              : `Parsing failed (HTTP ${res.status}).`
+              : "We couldn't read the receipt. Please try again."
           );
         }
         setStage({ kind: "review", file, previewUrl, draft: json.draft });
@@ -144,7 +155,7 @@ export function ReceiptScannerDialog({
         if (e.target === e.currentTarget && stage.kind !== "parsing") onClose();
       }}
     >
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-950">
+      <div className="max-h-[92dvh] w-full max-w-3xl overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-950">
         <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-950/50 dark:text-brand-300">
@@ -155,7 +166,7 @@ export function ReceiptScannerDialog({
                 Scan a receipt
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Drop an image or PDF — Gemini will extract the details, then
+                Drop an image or PDF and we read the details, then
                 you can review and save.
               </p>
             </div>
@@ -173,7 +184,7 @@ export function ReceiptScannerDialog({
 
         <div
           className={cn(
-            "grid max-h-[calc(92vh-4.5rem)] overflow-y-auto",
+            "grid max-h-[calc(92dvh-4.5rem)] overflow-y-auto",
             showingPreview ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""
           )}
         >
@@ -357,13 +368,13 @@ function UploadHints() {
   const tips = [
     "Lay the receipt flat on a dark surface for best contrast.",
     "Make sure the grand total, date, and merchant name are sharp.",
-    "We'll still accept blurry photos — you can fix anything we miss.",
+    "We'll still accept blurry photos. You can fix anything we miss.",
   ];
   return (
     <div className="flex h-full flex-col gap-3">
       <h3 className="text-sm font-semibold">What happens next</h3>
       <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
-        <Step n={1} text="Upload an image — we don’t store anything yet." />
+        <Step n={1} text="Upload an image. We don’t store anything yet." />
         <Step n={2} text="Gemini reads it and extracts the transaction." />
         <Step n={3} text="You review, tweak, and hit save. Done." />
       </ol>

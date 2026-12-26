@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, Inbox } from "lucide-react";
+import { announcePendingReviews } from "@/components/layout/usePendingReviews";
 import type { InboxPulse } from "@/lib/gmail/queries";
 import { SYNC_STARTED_EVENT } from "@/lib/gmail/sync-event";
 
@@ -42,6 +43,7 @@ export function PendingReviewBanner({ initial }: { initial: InboxPulse }) {
   // Server Actions (approve, dismiss, sync) revalidate the layout.
   useEffect(() => setCount(initialCount), [initialCount]);
   useEffect(() => setSyncing(initialSyncing), [initialSyncing]);
+  useEffect(() => announcePendingReviews(count), [count]);
 
   useEffect(() => {
     const onStart = () => setSyncing(true);

@@ -56,7 +56,7 @@ export function SocialButtons({ callbackUrl = "/dashboard" }: SocialButtonsProps
         onClick={handleFacebook}
         disabled={googlePending || facebookPending}
         className={cn(
-          "inline-flex w-full items-center justify-center gap-3 rounded-xl bg-[#1877F2] px-4 py-3 text-sm font-semibold text-white shadow-sm transition",
+          "inline-flex w-full items-center justify-center gap-3 rounded-xl bg-[#1568d8] px-4 py-3 text-sm font-semibold text-white shadow-sm transition",
           "hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
         )}
       >

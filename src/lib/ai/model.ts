@@ -142,14 +142,19 @@ function isRateLimit(err: unknown): boolean {
   return e.statusCode === 429 || /rate.?limit|resource.?exhausted|quota|too many requests/.test(text);
 }
 
+function isDailyLimit(err: unknown): boolean {
+  const e = (err ?? {}) as ErrorLike;
+  const text = `${e.message ?? ""} ${e.responseBody ?? ""}`.toLowerCase();
+  return isRateLimit(err) && /per.?day|daily|requests per day|rpd|free-models-per-day/.test(text);
+}
+
 function cooldownMs(err: unknown): number {
   const e = (err ?? {}) as ErrorLike;
   const status = e.statusCode;
-  const text = `${e.message ?? ""} ${e.responseBody ?? ""}`.toLowerCase();
 
   if (isRateLimit(err)) {
     // Daily quotas don't come back in a minute.
-    if (/per.?day|daily|requests per day|rpd|free-models-per-day/.test(text)) return 60 * 60_000;
+    if (isDailyLimit(err)) return 60 * 60_000;
     const retryAfter = Number(e.responseHeaders?.["retry-after"]);
     if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 10 * 60_000);
     return 60_000;
@@ -171,6 +176,11 @@ function describe(err: unknown): string {
 
 /** Give up on a model that hangs, so the next one gets a chance. */
 const ATTEMPT_TIMEOUT_MS = 25_000;
+/**
+ * Give up on the whole chain in time to still send a proper message: the host
+ * ends the request at 60s, which the user would only see as "network error".
+ */
+const CHAIN_BUDGET_MS = 45_000;
 
 type CallOptions = Parameters<LanguageModelV1["doGenerate"]>[0];
 
@@ -178,7 +188,11 @@ export class AiChainExhaustedError extends Error {
   constructor(
     public readonly attempts: string[],
     /** At least one model refused because of rate limits / quota. */
-    public readonly rateLimited: boolean
+    public readonly rateLimited: boolean,
+    /** Every model that answered said its DAILY allowance is gone. */
+    public readonly dailyLimit = false,
+    /** Seconds until the first model is worth trying again. */
+    public readonly retryAfterSec = 30
   ) {
     super(`All AI models failed or are rate-limited (${attempts.join(" | ")})`);
     this.name = "AiChainExhaustedError";
@@ -221,14 +235,20 @@ class FallbackChainModel implements LanguageModelV1 {
   private async run<T>(options: CallOptions, call: (m: LanguageModelV1, o: CallOptions) => PromiseLike<T>): Promise<T> {
     const attempts: string[] = [];
     let rateLimited = false;
+    let daily = 0;
+    let gone = 0; // bad key or retired model: says nothing about today's limits
+    let soonest = Infinity;
+    const deadline = Date.now() + CHAIN_BUDGET_MS;
     for (const spec of this.ordered()) {
       if (options.abortSignal?.aborted) break;
+      const wait = Math.min(ATTEMPT_TIMEOUT_MS, deadline - Date.now());
+      if (wait < 2_000) break;
       const key = `${spec.provider}:${spec.id}`;
       // Only covers the wait for a response: cleared before a stream is read.
       const timeout = new AbortController();
       const timer = setTimeout(
-        () => timeout.abort(new DOMException(`No response in ${ATTEMPT_TIMEOUT_MS / 1000}s`, "TimeoutError")),
-        ATTEMPT_TIMEOUT_MS
+        () => timeout.abort(new DOMException(`No response in ${Math.round(wait / 1000)}s`, "TimeoutError")),
+        wait
       );
       const abortSignal = options.abortSignal
         ? AbortSignal.any([options.abortSignal, timeout.signal])
@@ -242,13 +262,21 @@ class FallbackChainModel implements LanguageModelV1 {
         rateLimited ||= isRateLimit(err);
         const ms = timeout.signal.aborted ? 2 * 60_000 : cooldownMs(err);
         coolUntil.set(key, Date.now() + ms);
+        soonest = Math.min(soonest, ms);
+        if (isDailyLimit(err)) daily++;
+        else if ([401, 403, 404].includes((err as ErrorLike)?.statusCode ?? 0)) gone++;
         attempts.push(`${key} → ${describe(err)}`);
         console.warn(`[ai] ${key} failed, falling back (cool-down ${Math.round(ms / 1000)}s): ${describe(err)}`);
       } finally {
         clearTimeout(timer);
       }
     }
-    throw new AiChainExhaustedError(attempts, rateLimited);
+    throw new AiChainExhaustedError(
+      attempts,
+      rateLimited,
+      daily > 0 && daily + gone === attempts.length,
+      Number.isFinite(soonest) ? Math.ceil(soonest / 1000) : undefined
+    );
   }
 
   async doGenerate(options: CallOptions) {

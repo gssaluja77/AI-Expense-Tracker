@@ -1,15 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 
 export const metadata: Metadata = {
   title: {
-    default: "TrackFlow",
+    default: SITE_TITLE,
     template: "%s | TrackFlow",
   },
-  description:
-    "TrackFlow — AI-powered expense tracker with NLP entry, receipt OCR, subscription detection, and RAG chat.",
+  description: SITE_DESCRIPTION,
+  metadataBase: new URL(SITE_URL),
+  // The preview card in WhatsApp, X, LinkedIn… Image: opengraph-image.png.
+  openGraph: { type: "website", siteName: SITE_NAME, title: SITE_TITLE, description: SITE_DESCRIPTION, locale: "en_IN" },
+  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
   manifest: "/manifest.json",
   applicationName: "TrackFlow",
   appleWebApp: {
@@ -17,7 +21,10 @@ export const metadata: Metadata = {
     title: "TrackFlow",
     statusBarStyle: "default",
   },
-  // Favicon is resolved automatically from src/app/icon.svg (Next.js file convention).
+  // Amounts and dates are not phone numbers.
+  formatDetection: { telephone: false, date: false, address: false, email: false },
+  // Icons come from favicon.ico, icon.svg and apple-icon.png in src/app. Do not
+  // set `icons` here: it replaces those files instead of adding to them.
 };
 
 export const viewport: Viewport = {
@@ -53,6 +60,39 @@ const themeInitScript = `
 })();
 `;
 
+// Development only. `next dev` reuses file names for changed code, so a copy
+// saved by an older service worker breaks the app ("reading 'call'"), and a
+// normal reload gets the same copy again. This is part of the HTML, which is
+// never cached, so it still runs then: drop the copies, update, reload once.
+const devCacheRepairScript = `
+(async function () {
+  try {
+    if (!('caches' in window) || !('serviceWorker' in navigator)) return;
+    var removed = 0;
+    for (var name of await caches.keys()) {
+      var cache = await caches.open(name);
+      for (var req of await cache.keys()) {
+        if (new URL(req.url).pathname.startsWith('/_next/') && (await cache.delete(req))) removed++;
+      }
+    }
+    if (!removed) return;
+    var reg = await navigator.serviceWorker.getRegistration();
+    if (reg) {
+      await reg.update().catch(function () {});
+      var next = reg.installing || reg.waiting;
+      if (next) await new Promise(function (done) {
+        next.addEventListener('statechange', function () { if (next.state === 'activated') done(); });
+        setTimeout(done, 3000);
+      });
+    }
+    var last = Number(sessionStorage.getItem('dev-cache-repair') || 0);
+    if (Date.now() - last < 15000) return;
+    sessionStorage.setItem('dev-cache-repair', String(Date.now()));
+    location.reload();
+  } catch (e) {}
+})();
+`;
+
 export default function RootLayout({
   children,
 }: {
@@ -67,6 +107,9 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        {process.env.NODE_ENV === "development" ? (
+          <script dangerouslySetInnerHTML={{ __html: devCacheRepairScript }} />
+        ) : null}
       </head>
       <body
         className="min-h-dvh bg-white text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-200"

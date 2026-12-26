@@ -25,7 +25,7 @@ import { announceSyncStarted } from "@/lib/gmail/sync-event";
 import type { GmailStatus } from "@/lib/gmail/queries";
 
 const FLASH: Record<string, { tone: "ok" | "error"; text: string }> = {
-  connected: { tone: "ok", text: "Gmail connected. Your first import is running in the background — check back in a minute." },
+  connected: { tone: "ok", text: "Gmail connected. Your first import is running in the background. Check back in a minute." },
   denied: { tone: "error", text: "Gmail access was not granted." },
   missing_scope: { tone: "error", text: "Please tick the “Read your email” permission on Google's consent screen, then try again." },
   invalid_state: { tone: "error", text: "The connect link expired. Please try again." },
@@ -35,9 +35,9 @@ const FLASH: Record<string, { tone: "ok" | "error"; text: string }> = {
 };
 
 const THRESHOLDS = [
-  { value: 0.9, label: "Strict — only very clear emails" },
+  { value: 0.9, label: "Strict (only very clear emails)" },
   { value: 0.75, label: "Balanced (recommended)" },
-  { value: 0.6, label: "Lenient — import more, review less" },
+  { value: 0.6, label: "Lenient (import more, review less)" },
   { value: 1, label: "Review everything myself" },
 ];
 
@@ -91,7 +91,7 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
     const parts = added.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
     setMessage({
       tone: "ok",
-      text: parts.length ? `Sync finished: ${parts.join(" · ")}.` : "You're all caught up — no new expense emails.",
+      text: parts.length ? `Sync finished: ${parts.join(" · ")}.` : "You're all caught up. No new expense emails.",
     });
   }, [syncing, imported, needsReview, skipped, failed, paused]);
 
@@ -169,19 +169,37 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
             Gmail import needs a Google OAuth client. Set <code>GOOGLE_CLIENT_ID</code> and{" "}
             <code>GOOGLE_CLIENT_SECRET</code> on the server (see README → Gmail setup).
           </p>
+        ) : !conn && status.full ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+            <p className="font-medium">Gmail import is full for now</p>
+            <p className="mt-1">
+              We&apos;ve reached the number of Gmail accounts we can connect at the moment. Contact support and
+              we&apos;ll let you know when more people can join. You can still use Quick add and receipt scanning.
+            </p>
+            <a
+              href={`mailto:${status.supportEmail}?subject=${encodeURIComponent("Gmail import in TrackFlow")}&body=${encodeURIComponent("Hi, I'd like to use Gmail import in TrackFlow. Please let me know when a place is available.")}`}
+              className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900/60"
+            >
+              <Mail className="h-4 w-4" />
+              Contact support
+            </a>
+            <p className="mt-2 text-xs">
+              Or write to <span className="select-all font-medium">{status.supportEmail}</span>
+            </p>
+          </div>
         ) : !conn ? (
           <>
             <p className="text-slate-600 dark:text-slate-400">
-              Connect your inbox and TrackFlow will automatically log card alerts, UPI debits, receipts and
-              subscription renewals. Anything it isn&apos;t sure about waits in your review inbox.
+              Connect your Gmail and TrackFlow will automatically log card alerts, UPI debits, receipts and
+              subscription renewals. Anything it isn&apos;t sure about waits for you under To review.
             </p>
             <ul className="space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <li className="flex gap-2"><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />Read-only access — TrackFlow can never send, delete or change mail.</li>
+              <li className="flex gap-2"><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />Read-only access: TrackFlow can never send, delete or change mail.</li>
               <li className="flex gap-2"><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />Only money-related emails are read; we keep the subject and a short snippet, never full emails.</li>
-              <li className="flex gap-2"><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />Disconnect any time — access is revoked at Google immediately.</li>
+              <li className="flex gap-2"><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />Disconnect any time. Access is revoked at Google immediately.</li>
             </ul>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <label className="flex w-full flex-col gap-1.5 text-xs text-slate-600 dark:text-slate-400 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
                 Import emails from
                 <select
                   value={backfill}
@@ -195,36 +213,35 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
               </label>
               <a
                 href={backfill === "month" ? "/api/integrations/gmail/connect" : `/api/integrations/gmail/connect?days=${backfill}`}
-                className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-700"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 sm:w-auto sm:py-2"
               >
                 <Mail className="h-4 w-4" />
                 Connect Gmail
               </a>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-500">
-              This only sets where the first import starts — after that, new emails are checked automatically.
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              This only sets where the first import starts. After that, new emails are checked automatically.
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-500">
-              Self-hosting? Google may say the app “isn&apos;t verified” — choose <em>Advanced → Go to TrackFlow</em>.
-              That&apos;s expected for a personal app.
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Google will say it hasn&apos;t verified TrackFlow yet. To continue, choose <strong>Advanced</strong>, then <strong>Go to TrackFlow</strong>. We can only read your mail, and you can disconnect any time.
             </p>
           </>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-medium text-slate-800 dark:text-slate-100">{conn.email}</p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-slate-800 dark:text-slate-100">{conn.email}</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {syncing ? "Syncing in the background, you can leave this page" : `Last synced ${timeAgo(conn.lastSyncAt)}`} · syncs automatically
                   {conn.backfillFrom ? ` · importing since ${new Date(conn.backfillFrom).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : ""}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={syncNow}
                   disabled={pending || syncing}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 sm:w-auto hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   {pending || syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                   {pending || syncing ? "Syncing…" : "Sync now"}
@@ -263,16 +280,17 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
               </Link>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-medium text-slate-700 dark:text-slate-300">Auto-import</p>
-                <p className="text-xs text-slate-500">Lower-confidence emails go to your review inbox</p>
+                <p className="text-xs text-slate-500">Emails it isn&apos;t sure about wait under To review</p>
               </div>
               <select
+                aria-label="Auto-import strictness"
                 value={conn.autoImportThreshold}
                 disabled={pending}
                 onChange={(e) => setThreshold(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800 sm:w-auto"
               >
                 {THRESHOLDS.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
@@ -285,10 +303,10 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
                 <p className="font-medium text-slate-700 dark:text-slate-300">Ignored senders</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {conn.ignoredSenders.map((s) => (
-                    <span key={s} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-slate-800">
-                      {s}
-                      <button type="button" onClick={() => unignore(s)} aria-label={`Stop ignoring ${s}`} className="text-slate-400 hover:text-rose-500">
-                        <X className="h-3 w-3" />
+                    <span key={s} className="inline-flex max-w-full items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs dark:bg-slate-800">
+                      <span className="truncate">{s}</span>
+                      <button type="button" onClick={() => unignore(s)} aria-label={`Stop ignoring ${s}`} className="tap-target shrink-0 text-slate-400 hover:text-rose-500">
+                        <X className="h-3.5 w-3.5" />
                       </button>
                     </span>
                   ))}
@@ -297,14 +315,14 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
             ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Link href="/dashboard/inbox" className="inline-flex items-center gap-2 font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300">
+              <Link href="/dashboard/inbox" className="inline-flex min-h-10 items-center gap-2 font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300">
                 <Inbox className="h-4 w-4" />
-                Open review inbox
+                Open To review
               </Link>
               <button
                 type="button"
                 onClick={() => setConfirmOpen(true)}
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400"
               >
                 Disconnect
               </button>

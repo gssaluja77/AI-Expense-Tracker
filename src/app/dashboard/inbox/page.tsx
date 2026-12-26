@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getGmailStatus, listImportedEmails, type InboxTab } from "@/lib/gmail/queries";
 import { InboxView } from "@/components/inbox/InboxView";
 
-export const metadata = { title: "Email inbox" };
+export const metadata = { title: "To review" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -21,7 +21,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-4xl pb-8">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight">Email inbox</h1>
+        <h1 className="text-2xl font-bold tracking-tight">To review</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
           Expenses found in your Gmail. Confident ones are added automatically; the rest wait here for a quick check.
         </p>

@@ -5,7 +5,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { TrackFlowLogo } from "@/components/brand/TrackFlowLogo";
-import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { NAV_ITEMS, isActiveNav } from "@/components/layout/nav-items";
 import { signOutAction } from "@/actions/auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { cn } from "@/lib/utils/cn";
@@ -22,19 +22,16 @@ export function Sidebar({ user }: SidebarProps) {
   const pathname = usePathname();
 
   return (
-    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-6 dark:border-slate-800 dark:bg-slate-950 md:flex">
+    <aside aria-label="Menu" className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-6 dark:border-slate-800 dark:bg-slate-950 md:flex">
       <Link href="/dashboard" className="flex items-center gap-2 px-2">
-        <TrackFlowLogo size={36} className="shrink-0 shadow-lg shadow-brand-600/30 rounded-xl" />
+        <TrackFlowLogo size={36} className="shrink-0" />
         <span className="text-lg font-semibold tracking-tight">TrackFlow</span>
       </Link>
 
       <nav className="mt-8 flex flex-1 flex-col gap-1">
-        {NAV_ITEMS.map(({ href, activePath, label, icon: Icon }) => {
-          const match = activePath ?? href;
-          const active =
-            match === "/dashboard"
-              ? pathname === match
-              : pathname.startsWith(match);
+        {NAV_ITEMS.map((item) => {
+          const { href, label, icon: Icon } = item;
+          const active = isActiveNav(item, pathname);
           return (
             <Link
               key={href}

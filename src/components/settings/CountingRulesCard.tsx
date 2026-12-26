@@ -43,7 +43,7 @@ export function CountingRulesCard({ rules }: { rules: CountingRuleItem[] }) {
                   onClick={() => remove(r.id)}
                   aria-label={`Forget the rule for ${r.label}`}
                   title="Forget this rule"
-                  className="shrink-0 rounded p-1 text-slate-400 hover:text-rose-500 disabled:opacity-50"
+                  className="tap-target shrink-0 rounded p-1 text-slate-400 hover:text-rose-500 disabled:opacity-50"
                 >
                   <X className="h-4 w-4" />
                 </button>

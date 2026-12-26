@@ -26,6 +26,8 @@ import { ReceiptScannerDialog } from "./ReceiptScannerDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SplitDialog } from "./SplitDialog";
 import { CountingDialog } from "./CountingDialog";
+import { BottomSheet, sheetItemClass } from "@/components/ui/BottomSheet";
+import { PAYMENT_METHOD_LABELS } from "@/lib/constants/payment-methods";
 import { ActiveFilterChips, TransactionsSearchBar, type TransactionFilters } from "./TransactionsFilter";
 
 interface TransactionsViewProps {
@@ -63,6 +65,8 @@ export function TransactionsView({
   const [dialog, setDialog] = useState<DialogState>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [splitTarget, setSplitTarget] = useState<TransactionListItem | null>(null);
+  /** Phones: the row whose actions are open. */
+  const [actionTarget, setActionTarget] = useState<TransactionListItem | null>(null);
   const [countingTarget, setCountingTarget] = useState<TransactionListItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<TransactionListItem | null>(
@@ -124,7 +128,7 @@ export function TransactionsView({
           <h2 className="text-sm font-semibold">
             {items.length > 0
               ? total > items.length
-                ? `Showing ${firstIndex}–${firstIndex + items.length - 1} of ${total} entries`
+                ? `Showing ${firstIndex}-${firstIndex + items.length - 1} of ${total} entries`
                 : `Showing ${total} ${total === 1 ? "entry" : "entries"}`
               : "No entries"}
           </h2>
@@ -173,15 +177,8 @@ export function TransactionsView({
           {/* Mobile: cards */}
           <ul className="divide-y divide-slate-100 sm:hidden dark:divide-slate-800">
             {items.map((t) => (
-              <li key={t.id} className="px-4 py-3">
-                <MobileRow
-                  tx={t}
-                  onEdit={() => setDialog({ mode: "edit", transaction: t })}
-                  onDelete={() => requestDelete(t)}
-                  onSplit={() => setSplitTarget(t)}
-                  onCounting={() => setCountingTarget(t)}
-                  disabled={pendingDelete && deletingId === t.id}
-                />
+              <li key={t.id}>
+                <MobileRow tx={t} onOpen={() => setActionTarget(t)} disabled={pendingDelete && deletingId === t.id} />
               </li>
             ))}
           </ul>
@@ -216,6 +213,17 @@ export function TransactionsView({
           </div>
         </>
       )}
+
+      {actionTarget ? (
+        <TransactionSheet
+          tx={actionTarget}
+          onClose={() => setActionTarget(null)}
+          onEdit={() => setDialog({ mode: "edit", transaction: actionTarget })}
+          onDelete={() => requestDelete(actionTarget)}
+          onSplit={() => setSplitTarget(actionTarget)}
+          onCounting={() => setCountingTarget(actionTarget)}
+        />
+      ) : null}
 
       {countingTarget ? (
         <CountingDialog
@@ -271,8 +279,8 @@ export function TransactionsView({
                   confirmTarget.description ||
                   confirmTarget.category}
               </span>{" "}
-              — {formatCurrency(confirmTarget.amount, confirmTarget.currency)}{" "}
-              on {formatDate(confirmTarget.date)}. This can&apos;t be undone.
+              ({formatCurrency(confirmTarget.amount, confirmTarget.currency)}{" "}
+              on {formatDate(confirmTarget.date)}). This can&apos;t be undone.
             </>
           ) : null
         }
@@ -335,7 +343,7 @@ function DesktopRow({
         className={cn(
           "whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums",
           tx.type === "income"
-            ? "text-emerald-600 dark:text-emerald-400"
+            ? "text-emerald-700 dark:text-emerald-400"
             : tx.type === "expense"
               ? "text-slate-900 dark:text-slate-200"
               : "text-slate-500 dark:text-slate-400"
@@ -411,7 +419,7 @@ function NotCountedHint({ tx }: { tx: TransactionListItem }) {
 function SplitBadge({ owed, currency }: { owed: number; currency: string }) {
   return (
     <span
-      title={owed > 0 ? `${formatCurrency(owed, currency)} still owed to you` : "Split — all settled"}
+      title={owed > 0 ? `${formatCurrency(owed, currency)} still owed to you` : "Split, all settled"}
       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
     >
       <Users className="h-3 w-3" />
@@ -432,33 +440,99 @@ function EmailBadge() {
   );
 }
 
-function MobileRow({
+/** Everything you can do with a transaction, one tap away from its row. */
+function TransactionSheet({
   tx,
+  onClose,
   onEdit,
   onDelete,
   onSplit,
   onCounting,
-  disabled,
 }: {
   tx: TransactionListItem;
+  onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onSplit: () => void;
   onCounting: () => void;
-  disabled: boolean;
 }) {
+  const pick = (action: () => void) => () => {
+    onClose();
+    action();
+  };
   return (
-    <div className="flex items-start gap-3">
-      <div className="mt-0.5">
-        <TypeIcon type={tx.type} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-2">
+    <BottomSheet label={`Options for ${tx.merchant || tx.description || tx.category}`}
+      onClose={onClose}
+      title={
+        <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium">
-              {tx.merchant || tx.description || tx.category}
+            <h2 className="break-words text-lg font-semibold leading-snug">{tx.merchant || tx.description || tx.category}</h2>
+            {tx.merchant && tx.description ? (
+              <p className="mt-0.5 break-words text-sm text-slate-500 dark:text-slate-400">{tx.description}</p>
+            ) : null}
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              {formatDate(tx.date)} · {tx.category}
+              {tx.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[tx.paymentMethod]}` : ""}
             </p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+          </div>
+          <div className="flex shrink-0 flex-col items-end">
+            <p className="whitespace-nowrap text-lg font-bold tabular-nums">
+              {signOf(tx)}
+              {formatCurrency(tx.amount, tx.currency)}
+            </p>
+            <BaseAmountHint tx={tx} />
+            <NotCountedHint tx={tx} />
+          </div>
+        </div>
+      }
+    >
+      <div className="border-t border-slate-100 dark:border-slate-800">
+        <button type="button" className={sheetItemClass} onClick={pick(onEdit)}>
+          <Pencil className="h-5 w-5 shrink-0 text-slate-500" /> Edit
+        </button>
+        {tx.type === "expense" ? (
+          <button type="button" className={sheetItemClass} onClick={pick(onSplit)}>
+            <Users className="h-5 w-5 shrink-0 text-slate-500" />
+            {tx.shared.isShared ? "Edit split" : "Split with friends"}
+          </button>
+        ) : null}
+        {canToggleCounting(tx) ? (
+          <button type="button" className={sheetItemClass} onClick={pick(onCounting)}>
+            {tx.uncounted ? (
+              <Eye className="h-5 w-5 shrink-0 text-slate-500" />
+            ) : (
+              <EyeOff className="h-5 w-5 shrink-0 text-slate-500" />
+            )}
+            {tx.uncounted ? "Count this again" : "Don't count this"}
+          </button>
+        ) : null}
+        <button type="button" className={cn(sheetItemClass, "text-rose-600 dark:text-rose-400")} onClick={pick(onDelete)}>
+          <Trash2 className="h-5 w-5 shrink-0" /> Delete
+        </button>
+      </div>
+    </BottomSheet>
+  );
+}
+
+function MobileRow({ tx, onOpen, disabled }: { tx: TransactionListItem; onOpen: () => void; disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={disabled}
+      aria-haspopup="dialog"
+      className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition active:bg-slate-50 disabled:opacity-50 dark:active:bg-slate-800/60"
+    >
+      <span className="block mt-0.5">
+        <TypeIcon type={tx.type} />
+      </span>
+      <span className="block min-w-0 flex-1">
+        <span className="flex items-start justify-between gap-2">
+          <span className="block min-w-0">
+            <span className="block truncate text-sm font-medium">
+              {tx.merchant || tx.description || tx.category}
+            </span>
+            <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
               {formatDate(tx.date)} · {tx.category}
               {tx.paymentMethod === "self_transfer" ? " · self transfer" : ""}
               {tx.source === "email" ? " · via email" : ""}
@@ -467,14 +541,14 @@ function MobileRow({
                   ? ` · ${formatCurrency(tx.shared.totalOwed, tx.currency)} owed to you`
                   : " · split, settled"
                 : ""}
-            </p>
-          </div>
-          <div className="flex flex-col items-end">
-            <p
+            </span>
+          </span>
+          <span className="flex flex-col items-end">
+            <span
               className={cn(
-                "whitespace-nowrap text-sm font-semibold tabular-nums",
+                "block whitespace-nowrap text-sm font-semibold tabular-nums",
                 tx.type === "income"
-                  ? "text-emerald-600 dark:text-emerald-400"
+                  ? "text-emerald-700 dark:text-emerald-400"
                   : tx.type === "transfer"
                     ? "text-slate-500 dark:text-slate-400"
                     : "text-slate-900 dark:text-slate-200"
@@ -482,58 +556,13 @@ function MobileRow({
             >
               {signOf(tx)}
               {formatCurrency(tx.amount, tx.currency)}
-            </p>
+            </span>
             <BaseAmountHint tx={tx} />
             <NotCountedHint tx={tx} />
-          </div>
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onEdit}
-            disabled={disabled}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <Pencil className="h-3.5 w-3.5" /> Edit
-          </button>
-          {canToggleCounting(tx) ? (
-            <button
-              type="button"
-              onClick={onCounting}
-              disabled={disabled}
-              aria-label={tx.uncounted ? "Count this again" : "Don't count this"}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              {tx.uncounted ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-              {tx.uncounted ? "Count" : "Don't count"}
-            </button>
-          ) : null}
-          {tx.type === "expense" ? (
-            <button
-              type="button"
-              onClick={onSplit}
-              disabled={disabled}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Users className="h-3.5 w-3.5" /> {tx.shared.isShared ? "Edit split" : "Split"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onDelete}
-            disabled={disabled}
-            className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50"
-          >
-            {disabled ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="h-3.5 w-3.5" />
-            )}
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+          </span>
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -587,7 +616,7 @@ function TypeIcon({ type }: { type: TransactionListItem["type"] }) {
   const common = "h-5 w-5";
   if (type === "income") {
     return (
-      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
+      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
         <ArrowDownRight className={common} />
       </span>
     );

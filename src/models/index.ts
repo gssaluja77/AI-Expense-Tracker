@@ -15,3 +15,4 @@ export { default as EmailConnection } from "./EmailConnection";
 export { default as ImportedEmail } from "./ImportedEmail";
 export { default as SplitContact } from "./SplitContact";
 export { default as CountingRule } from "./CountingRule";
+export { default as GmailGrant } from "./GmailGrant";

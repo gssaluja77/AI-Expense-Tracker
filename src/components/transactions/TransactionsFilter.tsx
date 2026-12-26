@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Search, SlidersHorizontal, X } from "lucide-react";
+import { useFormErrors } from "@/lib/hooks/useFormErrors";
+import { FieldError } from "@/components/ui/FieldError";
+import { validateDateRange } from "@/lib/validation/forms";
 import { cn } from "@/lib/utils/cn";
 
 export interface TransactionFilters {
@@ -118,7 +121,7 @@ export function TransactionsSearchBar({
           e.preventDefault();
           search(text);
         }}
-        className="flex h-10 w-full items-center overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-200 dark:border-slate-700 dark:bg-slate-950 dark:focus-within:ring-brand-900/50"
+        className="flex h-11 w-full items-center sm:h-10 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-200 dark:border-slate-700 dark:bg-slate-950 dark:focus-within:ring-brand-900/50"
       >
         <button
           ref={buttonRef}
@@ -157,7 +160,7 @@ export function TransactionsSearchBar({
                 search("");
               }}
               aria-label="Clear search"
-              className="rounded p-1 hover:text-slate-700 dark:hover:text-slate-200"
+              className="tap-target rounded p-1 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="h-4 w-4" />
             </button>
@@ -194,7 +197,7 @@ export function ActiveFilterChips({ filters }: { filters: TransactionFilters }) 
           type="button"
           onClick={() => router.push(hrefFor({ ...filters, ...chip.clears }), { scroll: false })}
           aria-label={`Remove filter ${chip.label}`}
-          className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-3 py-2 font-medium sm:px-2.5 sm:py-1 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <span className="truncate">{chip.label}</span>
           <X className="h-3 w-3 shrink-0" />
@@ -224,6 +227,7 @@ function FilterDialog({
 }) {
   // Mounted fresh on every open, so edits that weren't applied are dropped.
   const [draft, setDraft] = useState<TransactionFilters>(filters);
+  const { errors, check, formProps } = useFormErrors(validateDateRange);
   const set = (patch: Partial<TransactionFilters>) => setDraft((d) => ({ ...d, ...patch }));
 
   useEffect(() => {
@@ -240,7 +244,7 @@ function FilterDialog({
   };
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    apply(draft);
+    if (check(e.currentTarget)) apply(draft);
   };
 
   const inputClass =
@@ -258,8 +262,9 @@ function FilterDialog({
       }}
     >
       <form
+        {...formProps}
         onSubmit={onSubmit}
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl"
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <h2 id="filter-title" className="flex items-center gap-2 text-lg font-semibold">
@@ -325,22 +330,26 @@ function FilterDialog({
           <label>
             <span className={labelClass}>From</span>
             <input
+              name="from"
               type="date"
               value={draft.from ?? ""}
               max={draft.to || undefined}
               onChange={(e) => set({ from: e.target.value || undefined })}
               className={inputClass}
             />
+            <FieldError>{errors.from}</FieldError>
           </label>
           <label>
             <span className={labelClass}>To</span>
             <input
+              name="to"
               type="date"
               value={draft.to ?? ""}
               min={draft.from || undefined}
               onChange={(e) => set({ to: e.target.value || undefined })}
               className={inputClass}
             />
+            <FieldError>{errors.to}</FieldError>
           </label>
         </div>
 

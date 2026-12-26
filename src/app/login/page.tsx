@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Image from "next/image";
+import { TrackFlowLogo } from "@/components/brand/TrackFlowLogo";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/config";
 import { SocialButtons } from "@/components/auth/SocialButtons";
@@ -8,6 +8,8 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 interface LoginPageProps {
   searchParams: Promise<{ callbackUrl?: string; error?: string }>;
 }
+
+export const metadata = { title: "Sign in", robots: { index: false } };
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
@@ -23,15 +25,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <main className="relative flex min-h-dvh flex-col">
       <header className="flex items-center justify-between px-6 py-4">
         <Link href="/" className="flex items-center gap-2 font-semibold">
-          <Image
-            src="/trackflow-icon-1024.png"
-            alt="TrackFlow"
-            width={54}
-            height={36}
-            unoptimized
-            priority
-            className="shrink-0 rounded-xl shadow-lg shadow-brand-600/30"
-          />
+          <TrackFlowLogo size={36} className="shrink-0" />
           <span className="text-lg tracking-tight">TrackFlow</span>
         </Link>
         <ThemeToggle />
@@ -43,7 +37,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             Welcome to TrackFlow
           </h1>
           <p className="mt-2 text-center text-sm text-slate-600 dark:text-slate-400">
-            Sign in to track expenses, manage budgets, and chat with your data.
+            Sign in to see your spending, budgets and bills in one place.
           </p>
 
           {params.error ? (
@@ -51,7 +45,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               role="alert"
               className="mt-6 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-950/40 dark:text-red-300"
             >
-              Sign-in failed: {params.error}. Please try again.
+              We couldn&apos;t sign you in. Please try again.
             </div>
           ) : null}
 
@@ -59,14 +53,17 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <SocialButtons callbackUrl={callbackUrl} />
           </div>
 
-          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-500">
-            By continuing you agree to the Terms of Service and acknowledge the
-            Privacy Policy.
+          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            By continuing you agree to our{" "}
+            <Link href="/privacy" className="underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-300">
+              Privacy Policy
+            </Link>
+            .
           </p>
         </div>
       </div>
 
-      <footer className="px-6 pb-6 text-center text-xs text-slate-500 dark:text-slate-500">
+      <footer className="px-6 pb-6 text-center text-xs text-slate-500 dark:text-slate-400">
         &copy; {new Date().getFullYear()} TrackFlow
       </footer>
     </main>

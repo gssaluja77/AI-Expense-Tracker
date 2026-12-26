@@ -17,12 +17,13 @@ export function Pager({ page, pageCount, total, className, hrefFor, onPage }: Pa
   if (pageCount <= 1) return null;
 
   const step = (target: number, label: string, disabled: boolean, children: React.ReactNode) => {
-    const base = "inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium transition";
+    const base = "inline-flex items-center min-h-10 gap-1 rounded-lg border px-2.5 py-1.5 font-medium sm:min-h-0 sm:px-3 transition";
     const enabled =
       "border-slate-200 text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-slate-700 dark:text-slate-200 dark:hover:border-brand-800 dark:hover:bg-brand-950/40 dark:hover:text-brand-200";
     if (disabled) {
       return (
         <span
+          role="link"
           aria-label={label}
           aria-disabled="true"
           className={cn(base, "cursor-not-allowed border-slate-200 text-slate-400 dark:border-slate-800 dark:text-slate-600")}
@@ -46,11 +47,11 @@ export function Pager({ page, pageCount, total, className, hrefFor, onPage }: Pa
     <nav
       aria-label="Pagination"
       className={cn(
-        "flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900",
+        "flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm shadow-sm sm:px-4 sm:py-3 dark:border-slate-800 dark:bg-slate-900",
         className
       )}
     >
-      <p className="text-slate-500 dark:text-slate-400" aria-live="polite">
+      <p className="whitespace-nowrap text-slate-500 dark:text-slate-400" aria-live="polite">
         Page <span className="font-semibold text-slate-800 dark:text-slate-200">{page}</span> of{" "}
         <span className="font-semibold text-slate-800 dark:text-slate-200">{pageCount}</span>
         <span className="hidden sm:inline"> · {total.toLocaleString()} total</span>

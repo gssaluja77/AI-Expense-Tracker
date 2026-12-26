@@ -1,21 +1,23 @@
 import Link from "next/link";
+import { SUPPORT_EMAIL } from "@/lib/site";
 import { TrackFlowLogo } from "@/components/brand/TrackFlowLogo";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/data-deletion" },
   title: "Data Deletion",
   description: "How to request deletion of your TrackFlow account and data.",
 };
 
 const APP_NAME = "TrackFlow";
-const CONTACT_EMAIL = "support@trackflow.app";
+const CONTACT_EMAIL = SUPPORT_EMAIL;
 
 export default function DataDeletionPage() {
   return (
     <div className="min-h-dvh bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-200">
       <header className="border-b border-slate-200 px-6 py-4 dark:border-slate-800">
         <Link href="/" className="inline-flex items-center gap-2 font-semibold">
-          <TrackFlowLogo size={30} className="shrink-0 rounded-lg" />
+          <TrackFlowLogo size={30} className="shrink-0" />
           <span className="text-lg tracking-tight">{APP_NAME}</span>
         </Link>
       </header>

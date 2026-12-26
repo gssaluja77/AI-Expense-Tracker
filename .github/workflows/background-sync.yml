@@ -30,6 +30,11 @@ jobs:
             echo "APP_URL / CRON_SECRET secrets not set — skipping."
             exit 0
           fi
-          curl --fail-with-body --silent --show-error --max-time 90 \
+          # Only a real 200 counts: a redirect (to /login, say) means the sync
+          # never ran, and curl alone would call that a success.
+          code=$(curl --silent --show-error --max-time 90 -o response.txt -w "%{http_code}" \
             -H "Authorization: Bearer $CRON_SECRET" \
-            "$APP_URL/api/cron/sync"
+            "${APP_URL%/}/api/cron/sync") || true
+          echo "HTTP $code"
+          head -c 1000 response.txt 2>/dev/null || true
+          [ "$code" = "200" ]

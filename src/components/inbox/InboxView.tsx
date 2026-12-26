@@ -3,9 +3,11 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeftRight, Ban, CheckCircle2, Copy, EyeOff, Loader2, MailX, RotateCcw, Sparkles, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Ban, CheckCircle2, Copy, EyeOff, Loader2, MailX, Pencil, RotateCcw, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
+import { isSupportedCurrency } from "@/lib/constants/currencies";
+import { PAYMENT_METHOD_LABELS } from "@/lib/constants/payment-methods";
 import { DraftReviewForm } from "@/components/transactions/DraftReviewForm";
 import {
   approveImportedEmailAction,
@@ -49,13 +51,20 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
             key={t.id}
             href={hrefFor(t.id)}
             className={cn(
-              "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition",
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1 py-2.5 text-[13px] sm:gap-2 sm:px-3 sm:py-2 sm:text-sm font-medium transition",
               tab === t.id
                 ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             )}
           >
-            {t.label}
+            {t.id === "review" ? (
+              <>
+                <span className="sm:hidden">Review</span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </>
+            ) : (
+              t.label
+            )}
             <span
               className={cn(
                 "rounded-full px-1.5 text-xs tabular-nums",
@@ -75,7 +84,7 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
       {items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
           {tab === "review"
-            ? "Nothing to review — you're all caught up."
+            ? "Nothing to review. You're all caught up."
             : tab === "imported"
               ? "No emails imported yet. New ones appear after the next sync."
               : "No skipped emails."}
@@ -126,7 +135,7 @@ function RecheckSkipped() {
         type="button"
         disabled={pending}
         onClick={recheck}
-        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
       >
         {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
         {pending ? "Checking…" : "Re-check skipped"}
@@ -165,6 +174,17 @@ function ReviewItem({ item, baseCurrency }: { item: ImportedEmailItem; baseCurre
       }
     });
 
+  const draft = item.draft ?? {
+    type: "expense" as const,
+    amount: 0,
+    currency: baseCurrency,
+    category: "Uncategorized",
+    date: item.receivedAt,
+  };
+  // Without a usable amount and currency there's nothing to add in one tap.
+  const canAddAsIs = draft.amount > 0 && isSupportedCurrency(draft.currency);
+  const [editing, setEditing] = useState(!canAddAsIs);
+
   if (done) {
     return (
       <li className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
@@ -174,40 +194,18 @@ function ReviewItem({ item, baseCurrency }: { item: ImportedEmailItem; baseCurre
     );
   }
 
-  const draft = item.draft ?? {
-    type: "expense" as const,
-    amount: 0,
-    currency: baseCurrency,
-    category: "Uncategorized",
-    date: item.receivedAt,
-  };
-
   return (
-    <li className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <li className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-start justify-between gap-3">
         <EmailHeader item={item} />
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => run(() => ignoreSenderAction(item.id), "Sender ignored — their emails won't be imported.")}
-            title="Never import from this sender"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <Ban className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Ignore sender</span>
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => run(() => dismissImportedEmailAction(item.id), "Dismissed.")}
-            title="Not a transaction"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-          >
-            {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">Not an expense</span>
-          </button>
-        </div>
+        <p className="shrink-0 text-right font-semibold tabular-nums">
+          {draft.amount > 0 ? (
+            <>
+              {draft.type === "income" ? "+" : draft.type === "expense" ? "−" : ""}
+              {formatCurrency(draft.amount, draft.currency)}
+            </>
+          ) : null}
+        </p>
       </div>
 
       {item.askCounting ? (
@@ -241,7 +239,7 @@ function ReviewItem({ item, baseCurrency }: { item: ImportedEmailItem; baseCurre
                 {formatCurrency(draft.amount, draft.currency)} also{" "}
                 {item.otherHalf.type === "income" ? "came in" : item.otherHalf.type === "expense" ? "went out" : "moved"} on{" "}
                 {formatDate(item.otherHalf.date)}: {item.otherHalf.label}
-                {item.otherHalf.inReview ? " (also in this inbox)" : ""}. If not, just add it below.
+                {item.otherHalf.inReview ? " (also in this inbox)" : ""}. If not, add it below.
               </p>
             </div>
           </div>
@@ -277,21 +275,95 @@ function ReviewItem({ item, baseCurrency }: { item: ImportedEmailItem; baseCurre
 
       {error ? <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{error}</p> : null}
 
-      <div className="mt-4">
-        <DraftReviewForm
-          compact
-          draft={draft}
-          baseCurrency={baseCurrency}
-          source="email"
-          confirmLabel="Add transaction"
-          submit={(confirmed) =>
-            approveImportedEmailAction(item.id, confirmed, item.askCounting ? count : undefined)
-          }
-          onSaved={() => {
-            setDone("Added to your transactions.");
-            router.refresh();
-          }}
-        />
+      {editing ? (
+        <div className="mt-4">
+          <DraftReviewForm
+            compact
+            draft={draft}
+            baseCurrency={baseCurrency}
+            source="email"
+            confirmLabel="Add transaction"
+            submit={(confirmed) => approveImportedEmailAction(item.id, confirmed, item.askCounting ? count : undefined)}
+            onCancel={canAddAsIs ? () => setEditing(false) : undefined}
+            onSaved={() => {
+              setDone("Added to your transactions.");
+              router.refresh();
+            }}
+          />
+        </div>
+      ) : (
+        <>
+          <p className="mt-3 text-sm text-slate-700 dark:text-slate-200">
+            <span className="font-medium">{draft.merchant || draft.description || "Unknown merchant"}</span>
+            <span className="text-slate-500 dark:text-slate-400">
+              {" "}
+              · {draft.category} · {formatDate(draft.date)}
+              {draft.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[draft.paymentMethod]}` : ""}
+            </span>
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:flex">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                run(
+                  () =>
+                    approveImportedEmailAction(
+                      item.id,
+                      {
+                        type: draft.type,
+                        amount: draft.amount,
+                        currency: draft.currency,
+                        category: draft.category || "Uncategorized",
+                        merchant: draft.merchant,
+                        description: draft.description?.slice(0, 280),
+                        date: draft.date,
+                        paymentMethod: draft.paymentMethod,
+                        source: "email",
+                      },
+                      item.askCounting ? count : undefined
+                    ),
+                  "Added to your transactions."
+                )
+              }
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+            >
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              Add
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setEditing(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              <Pencil className="h-4 w-4" />
+              Edit first
+            </button>
+          </div>
+        </>
+      )}
+
+      <div className="mt-2 grid grid-cols-2 gap-2 text-sm text-slate-500 dark:text-slate-400 sm:flex">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => run(() => dismissImportedEmailAction(item.id), "Dismissed.")}
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-medium hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60 dark:hover:bg-rose-950/40"
+        >
+          <X className="h-4 w-4" />
+          Not an expense
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => run(() => ignoreSenderAction(item.id), "Sender ignored. Their emails won't be imported.")}
+          title="Never import from this sender"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-medium hover:bg-slate-100 hover:text-slate-800 disabled:opacity-60 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        >
+          <Ban className="h-4 w-4" />
+          Ignore sender
+        </button>
       </div>
     </li>
   );
@@ -304,7 +376,7 @@ function HistoryItem({ item }: { item: ImportedEmailItem }) {
   const isImported = item.status === "imported" || item.status === "approved";
 
   return (
-    <li className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+    <li className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-1 sm:px-5 sm:py-4 dark:border-slate-800 dark:bg-slate-900">
       <div className="min-w-0 flex-1">
         <EmailHeader item={item} />
         <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -322,7 +394,7 @@ function HistoryItem({ item }: { item: ImportedEmailItem }) {
           )}
         </p>
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1">
+      <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
         {isImported && d?.amount ? (
           <span className="text-sm font-semibold tabular-nums">
             {d.type === "income" ? "+" : "−"}
@@ -339,7 +411,7 @@ function HistoryItem({ item }: { item: ImportedEmailItem }) {
                 router.refresh();
               })
             }
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950/40"
+            className="-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 sm:ml-0 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950/40"
           >
             {pending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
             This is an expense

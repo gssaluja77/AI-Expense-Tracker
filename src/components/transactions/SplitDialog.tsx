@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Divide, Loader2, Plus, Trash2, Users, X } from "lucide-react";
+import { FieldError } from "@/components/ui/FieldError";
+import { validateSplitRows } from "@/lib/validation/forms";
 import { formatCurrency } from "@/lib/utils/format";
 import { setTransactionSplitsAction } from "@/actions/splits";
 import type { TransactionListItem } from "@/lib/transactions/queries";
@@ -60,7 +62,19 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
     setRows((prev) => prev.map((r) => ({ ...r, share: String(each) })));
   };
 
-  const save = (clear = false) =>
+  // Shown after the first try, then kept up to date while typing.
+  const [showErrors, setShowErrors] = useState(false);
+  const rowErrors = useMemo(() => validateSplitRows(rows), [rows]);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const save = (clear = false) => {
+    if (!clear && rowErrors.some((e) => e.name || e.share)) {
+      setError(null);
+      setShowErrors(true);
+      const i = rowErrors.findIndex((e) => e.name || e.share);
+      listRef.current?.querySelectorAll<HTMLInputElement>("input")[i * 2 + (rowErrors[i].name ? 0 : 1)]?.focus();
+      return;
+    }
     startTransition(async () => {
       setError(null);
       const splits = clear
@@ -68,14 +82,11 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
         : rows
             .filter((r) => r.name.trim() || r.share)
             .map((r) => ({ name: r.name.trim(), share: Number(r.share) }));
-      if (!clear && splits.some((s) => !s.name || !(s.share > 0))) {
-        setError("Give every person a name and an amount above 0.");
-        return;
-      }
       const res = await setTransactionSplitsAction({ transactionId: tx.id, splits });
       if (!res.ok) setError(res.error);
       else onSaved();
     });
+  };
 
   const input =
     "min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-200 dark:border-slate-800 dark:bg-slate-950 dark:focus:ring-brand-900/50";
@@ -90,7 +101,7 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
         if (e.target === e.currentTarget && !pending) onClose();
       }}
     >
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950 sm:rounded-2xl">
+      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950 sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div>
             <h2 id="split-title" className="flex items-center gap-2 text-lg font-semibold">
@@ -98,7 +109,7 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
               Split expense
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {tx.merchant || tx.description || tx.category} · {money(tx.amount)} — you paid, friends owe you
+              {tx.merchant || tx.description || tx.category} · {money(tx.amount)}, you paid, friends owe you
             </p>
           </div>
           <button type="button" onClick={onClose} disabled={pending} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900">
@@ -106,7 +117,7 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
           </button>
         </div>
 
-        <div className="space-y-3 px-5 py-5">
+        <div ref={listRef} className="space-y-3 px-5 py-5">
           <datalist id="split-contacts">
             {contacts.map((c) => (
               <option key={c} value={c} />
@@ -114,7 +125,8 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
           </datalist>
 
           {rows.map((row, i) => (
-            <div key={i} className="flex items-center gap-2">
+            <div key={i}>
+            <div className="flex items-center gap-2">
               <input
                 className={`${input} flex-1`}
                 placeholder="Name"
@@ -122,6 +134,7 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
                 value={row.name}
                 onChange={(e) => update(i, { name: e.target.value })}
                 aria-label={`Person ${i + 1} name`}
+                aria-invalid={showErrors && Boolean(rowErrors[i].name)}
               />
               <input
                 className={`${input} w-28 shrink-0 text-right tabular-nums sm:w-32`}
@@ -135,6 +148,7 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
                 value={row.share}
                 onChange={(e) => update(i, { share: e.target.value })}
                 aria-label={`Person ${i + 1} owes`}
+                aria-invalid={showErrors && Boolean(rowErrors[i].share)}
               />
               <button
                 type="button"
@@ -145,6 +159,15 @@ export function SplitDialog({ transaction, contacts, onClose, onSaved }: SplitDi
               >
                 <Trash2 className="h-4 w-4" />
               </button>
+            </div>
+            {showErrors && (rowErrors[i].name || rowErrors[i].share) ? (
+              <div className="flex justify-between gap-3 pr-10">
+                <FieldError>{rowErrors[i].name}</FieldError>
+                <span className="ml-auto text-right">
+                  <FieldError>{rowErrors[i].share}</FieldError>
+                </span>
+              </div>
+            ) : null}
             </div>
           ))}
 

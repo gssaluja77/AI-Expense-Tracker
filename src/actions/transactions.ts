@@ -16,6 +16,7 @@ import {
 } from "@/lib/transactions/persist";
 import { countingFields } from "@/lib/counting/rules";
 import { planFor } from "@/lib/counting/store";
+import { LIMITS } from "@/lib/validation/forms";
 import { PAYMENT_METHODS, applySelfTransfer } from "@/lib/constants/payment-methods";
 import type { ConfirmedTransaction } from "@/types/draft-transaction";
 import {
@@ -48,26 +49,28 @@ const CurrencySchema = z
   );
 
 const TransactionTypeSchema = z.enum(["expense", "income", "transfer"]);
-const PaymentMethodSchema = z
-  .enum(PAYMENT_METHODS)
-  .optional();
+// "Not set" arrives from the form as an empty string.
+const PaymentMethodSchema = z.preprocess(
+  (v) => (v === "" ? undefined : v),
+  z.enum(PAYMENT_METHODS, { errorMap: () => ({ message: "Pick a payment method from the list." }) }).optional()
+);
 
 const BaseTransactionSchema = z.object({
   type: TransactionTypeSchema.default("expense"),
   amount: z
     .coerce.number({ invalid_type_error: "Amount must be a number." })
     .positive("Amount must be greater than 0.")
-    .max(1_000_000_000, "Amount is too large."),
+    .max(LIMITS.amount, "Amount is too large."),
   currency: CurrencySchema.default(DEFAULT_CURRENCY),
   category: z
     .string()
     .trim()
     .min(1, "Category is required.")
-    .max(60, "Category is too long.")
+    .max(LIMITS.category, "Category is too long.")
     .default("Uncategorized"),
-  merchant: z.string().trim().max(120).optional().or(z.literal("").transform(() => undefined)),
-  description: z.string().trim().max(280).optional().or(z.literal("").transform(() => undefined)),
-  notes: z.string().trim().max(1000).optional().or(z.literal("").transform(() => undefined)),
+  merchant: z.string().trim().max(LIMITS.merchant).optional().or(z.literal("").transform(() => undefined)),
+  description: z.string().trim().max(LIMITS.description).optional().or(z.literal("").transform(() => undefined)),
+  notes: z.string().trim().max(LIMITS.notes).optional().or(z.literal("").transform(() => undefined)),
   tags: z
     .string()
     .optional()
@@ -199,11 +202,11 @@ export async function createTransactionAction(
 
 const ConfirmedDraftSchema = z.object({
   type: z.enum(["expense", "income", "transfer"]).default("expense"),
-  amount: z.coerce.number().positive().max(1_000_000_000),
+  amount: z.coerce.number().positive().max(LIMITS.amount),
   currency: CurrencySchema.default(DEFAULT_CURRENCY),
-  category: z.string().trim().min(1).max(60).default("Uncategorized"),
-  merchant: z.string().trim().max(120).optional(),
-  description: z.string().trim().max(280).optional(),
+  category: z.string().trim().min(1).max(LIMITS.category).default("Uncategorized"),
+  merchant: z.string().trim().max(LIMITS.merchant).optional(),
+  description: z.string().trim().max(LIMITS.description).optional(),
   notes: z.string().trim().max(2000).optional(),
   date: z
     .string()
@@ -351,8 +354,12 @@ export async function updateTransactionAction(
         date: input.date,
         paymentMethod: input.paymentMethod,
       },
-      // Picking Expense or Income by hand means "count it".
-      ...(input.type !== "transfer" || input.paymentMethod === "self_transfer" ? { $unset: { uncounted: 1 } } : {}),
+      $unset: {
+        // Setting it to undefined would leave the old one in place.
+        ...(input.paymentMethod ? {} : { paymentMethod: 1 }),
+        // Picking Expense or Income by hand means "count it".
+        ...(input.type !== "transfer" || input.paymentMethod === "self_transfer" ? { uncounted: 1 } : {}),
+      },
     },
     { new: true }
   );

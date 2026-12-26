@@ -29,7 +29,7 @@ export default async function SettingsPage({
           Settings
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Manage your profile, currency, connected inbox, and notification preferences.
+          Manage your profile, currency, connected Gmail, and notification preferences.
         </p>
       </div>
 

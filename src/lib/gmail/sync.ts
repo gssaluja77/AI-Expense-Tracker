@@ -195,7 +195,7 @@ export async function syncConnection(connectionId: string, opts: SyncOptions = {
 
     result.hasMore = result.processed < todo.length || ids.length >= LIST_CAP;
     if (quotaExhausted) {
-      result.message = "AI quota reached — the remaining emails will be processed on the next sync.";
+      result.message = "AI quota reached. The remaining emails will be processed on the next sync.";
     }
 
     const fullyCaughtUp = result.processed === todo.length && ids.length < LIST_CAP;
@@ -355,7 +355,7 @@ async function settleDuplicateReviews(
         ? WALLET_REASON
         : otherHalf
           ? OTHER_HALF_REASON
-          : "Low confidence — please check";
+          : "Not sure about this one, please check";
       await item.save();
       continue;
     }
@@ -434,7 +434,7 @@ async function handleExtraction(
   };
 
   if (!isSupportedCurrency(currency)) {
-    return review(`Currency ${currency} isn't supported yet — convert it manually.`);
+    return review(`Currency ${currency} isn't supported yet. Convert it manually.`);
   }
   const dup = await findDuplicate(
     appUserId,
@@ -471,7 +471,7 @@ async function handleExtraction(
     : await findOtherHalf(appUserId, { ...draft, currency, date, kind: x.kind });
   if (otherHalf) return review(OTHER_HALF_REASON);
   if (confidence < conn.autoImportThreshold) {
-    return review(x.extractor === "rules" ? "Parsed without AI — please check" : "Low confidence — please check");
+    return review(x.extractor === "rules" ? "Read without AI, please check" : "Not sure about this one, please check");
   }
 
   const tx = await createEmailTransaction(

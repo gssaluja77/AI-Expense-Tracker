@@ -31,7 +31,101 @@ main:has([data-review-banner]) {
   --review-banner: 4rem;
 }
 
+/* ---------------------------------- Phones --------------------------------- */
+
+@media (max-width: 767px) {
+  /* iOS zooms the page into any field with text smaller than 16px. */
+  input:not([type="radio"]):not([type="checkbox"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Comfortable tap targets. Pills, switches and `tap-target` opt out. */
+  /* :where() so any min-h-* class on an element still wins. */
+  :where(button:not([role="switch"]):not([class*="rounded-full"]):not(.tap-target)),
+  :where(select),
+  :where(input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"])) {
+    min-height: 2.5rem;
+  }
+
+  /* iOS sizes date fields by their content, so they overflow their column. */
+  input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+  }
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
+  /* Keep the last row of a bottom-anchored dialog above the home indicator. */
+  [aria-modal="true"] > :not(.sheet-backdrop):not(.sheet-panel) {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overscroll-behavior: contain;
+  }
+}
+
+/* Grey text without its own dark colour would be too faint on dark cards. */
+@layer base {
+  .dark .text-slate-500 {
+    color: #94a3b8;
+  }
+}
+
+/* Fields that failed a check, see useFormErrors. */
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: rgb(244 63 94) !important;
+}
+
+/* Small icon with a finger-sized hit area that doesn't affect the layout. */
+.tap-target {
+  position: relative;
+}
+.tap-target::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem;
+}
+
+/* App-like touch behaviour. */
+a,
+button,
+select,
+label {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-panel {
+    animation: sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .sheet-backdrop {
+    animation: sheet-fade 0.2s ease-out;
+  }
+}
+
 @layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
   .safe-area-bottom {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }

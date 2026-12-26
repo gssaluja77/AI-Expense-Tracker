@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { X, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useFormErrors } from "@/lib/hooks/useFormErrors";
+import { FieldError } from "@/components/ui/FieldError";
+import { validateTransaction } from "@/lib/validation/forms";
 import { toDateInputValue } from "@/lib/utils/format";
 import {
   createTransactionAction,
@@ -51,6 +54,8 @@ function TransactionFormDialogBody({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [pending, startTransition] = useTransition();
+  const { errors, check, formProps } = useFormErrors(validateTransaction);
+  const errorFor = (name: string) => errors[name] ?? fieldErrors[name]?.[0];
   const [type, setType] = useState<TxType>(transaction?.type ?? "expense");
   const [method, setMethod] = useState<PaymentMethod | "">(transaction?.paymentMethod ?? "");
   const categoryRef = useRef<HTMLInputElement>(null);
@@ -93,6 +98,7 @@ function TransactionFormDialogBody({
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
+    if (!check(form)) return;
     const data = new FormData(form);
 
     startTransition(async () => {
@@ -125,7 +131,7 @@ function TransactionFormDialogBody({
         if (e.target === e.currentTarget && !pending) onClose();
       }}
     >
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-950">
+      <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-950">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
           <h2 id="tx-form-title" className="text-lg font-semibold">
             {isEdit ? "Edit transaction" : "New transaction"}
@@ -141,33 +147,32 @@ function TransactionFormDialogBody({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
+        <form {...formProps} onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
           <TypeSelector value={type} onChange={changeType} />
 
           <div className="grid grid-cols-3 gap-3">
             <Field
               label="Amount"
               className="col-span-2"
-              error={fieldErrors.amount?.[0]}
+              error={errorFor("amount")}
             >
               <input
                 name="amount"
                 type="number"
                 step="0.01"
                 min="0"
-                required
                 inputMode="decimal"
                 defaultValue={defaults.amount}
-                className={inputClass(!!fieldErrors.amount)}
+                className={inputClass(!!errorFor("amount"))}
                 placeholder="0.00"
                 autoFocus
               />
             </Field>
-            <Field label="Currency" error={fieldErrors.currency?.[0]}>
+            <Field label="Currency" error={errorFor("currency")}>
               <select
                 name="currency"
                 defaultValue={defaults.currency}
-                className={inputClass(!!fieldErrors.currency)}
+                className={inputClass(!!errorFor("currency"))}
               >
                 {SUPPORTED_CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -178,14 +183,13 @@ function TransactionFormDialogBody({
             </Field>
           </div>
 
-          <Field label="Category" error={fieldErrors.category?.[0]}>
+          <Field label="Category" error={errorFor("category")}>
             <input
               ref={categoryRef}
               name="category"
               list="tx-categories"
-              required
               defaultValue={defaults.category}
-              className={inputClass(!!fieldErrors.category)}
+              className={inputClass(!!errorFor("category"))}
               placeholder="e.g. Food"
             />
             <datalist id="tx-categories">
@@ -201,21 +205,21 @@ function TransactionFormDialogBody({
           </Field>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Merchant" error={fieldErrors.merchant?.[0]}>
+            <Field label="Merchant" error={errorFor("merchant")}>
               <input
                 name="merchant"
                 type="text"
                 defaultValue={defaults.merchant}
-                className={inputClass(!!fieldErrors.merchant)}
+                className={inputClass(!!errorFor("merchant"))}
                 placeholder="Where did you spend?"
               />
             </Field>
-            <Field label="Date" error={fieldErrors.date?.[0]}>
+            <Field label="Date" error={errorFor("date")}>
               <input
                 name="date"
                 type="date"
                 defaultValue={defaults.date}
-                className={inputClass(!!fieldErrors.date)}
+                className={inputClass(!!errorFor("date"))}
               />
             </Field>
           </div>
@@ -223,15 +227,15 @@ function TransactionFormDialogBody({
           <Field
             label="Payment method"
             hint={method === "self_transfer" ? SELF_TRANSFER_HINT : undefined}
-            error={fieldErrors.paymentMethod?.[0]}
+            error={errorFor("paymentMethod")}
           >
             <select
               name="paymentMethod"
               value={method}
               onChange={(e) => changeMethod(e.target.value as PaymentMethod | "")}
-              className={inputClass(!!fieldErrors.paymentMethod)}
+              className={inputClass(!!errorFor("paymentMethod"))}
             >
-              <option value="">—</option>
+              <option value="">Not set</option>
               {PAYMENT_METHODS.map((m) => (
                 <option key={m} value={m}>
                   {PAYMENT_METHOD_LABELS[m]}
@@ -240,12 +244,12 @@ function TransactionFormDialogBody({
             </select>
           </Field>
 
-          <Field label="Description" error={fieldErrors.description?.[0]}>
+          <Field label="Description" error={errorFor("description")}>
             <input
               name="description"
               type="text"
               defaultValue={defaults.description}
-              className={inputClass(!!fieldErrors.description)}
+              className={inputClass(!!errorFor("description"))}
               placeholder="Optional"
             />
           </Field>
@@ -253,22 +257,22 @@ function TransactionFormDialogBody({
           <Field
             label="Tags"
             hint="Comma-separated, e.g. work, reimbursable"
-            error={fieldErrors.tags?.[0]}
+            error={errorFor("tags")}
           >
             <input
               name="tags"
               type="text"
               defaultValue={defaults.tags}
-              className={inputClass(!!fieldErrors.tags)}
+              className={inputClass(!!errorFor("tags"))}
             />
           </Field>
 
-          <Field label="Notes" error={fieldErrors.notes?.[0]}>
+          <Field label="Notes" error={errorFor("notes")}>
             <textarea
               name="notes"
               rows={2}
               defaultValue={defaults.notes}
-              className={cn(inputClass(!!fieldErrors.notes), "resize-y")}
+              className={cn(inputClass(!!errorFor("notes")), "resize-y")}
               placeholder="Anything else?"
             />
           </Field>
@@ -370,9 +374,9 @@ function Field({
       </span>
       {children}
       {error ? (
-        <span className="text-xs text-rose-600 dark:text-rose-400">{error}</span>
+        <FieldError>{error}</FieldError>
       ) : hint ? (
-        <span className="text-xs text-slate-500 dark:text-slate-500">{hint}</span>
+        <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>
       ) : null}
     </label>
   );

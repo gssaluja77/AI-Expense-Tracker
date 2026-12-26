@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { streamText, convertToCoreMessages, type Message } from "ai";
-import { AI_NOT_CONFIGURED_MESSAGE, getModel, isAiConfigured, isQuotaError } from "@/lib/ai/model";
+import { getModel, isAiConfigured } from "@/lib/ai/model";
+import { AI_SETUP_ERROR, describeAiError } from "@/lib/ai/errors";
 import { getCurrentUser } from "@/lib/auth/session";
 import { createChatTools } from "@/lib/ai/tools";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@/lib/cache/rate-limit";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 
@@ -31,7 +33,7 @@ export async function POST(req: Request) {
 
   if (!isAiConfigured()) {
     return NextResponse.json(
-      { error: AI_NOT_CONFIGURED_MESSAGE },
+      AI_SETUP_ERROR,
       { status: 503 }
     );
   }
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
   const gate = await checkRateLimit(user.appUserId, CHAT_RATE_LIMIT_BUCKETS);
   if (!gate.ok) {
     return NextResponse.json(
-      { error: rateLimitMessage(gate) },
+      { kind: "busy", error: rateLimitMessage(gate), retryAfterSec: gate.retryAfterSec },
       { status: 429, headers: rateLimitHeaders(gate) }
     );
   }
@@ -61,22 +63,23 @@ export async function POST(req: Request) {
     ``,
     `TOOLS`,
     `- Read tools: "queryTransactions", "summarizeSpending", "getBudgetStatus", "getSpendingTotals", "listSubscriptions", "getSplitBalances", "convertCurrency".`,
-    `- Write tool:  "proposeTransaction" — drafts a NEW transaction that the user must confirm in the UI.`,
+    `- Write tool:  "proposeTransaction" drafts a NEW transaction that the user must confirm in the UI.`,
     ``,
     `GUIDELINES`,
     `- Always ground numeric claims in data returned by tools. If a question needs data, call a tool; never guess amounts.`,
-    `- All transaction and budget tools return monetary values in the user's base currency (${user.baseCurrency}). When the user asks for another currency (INR, USD or EUR), call "convertCurrency" with the base-currency amount you already have — do not invent exchange rates.`,
+    `- All transaction and budget tools return monetary values in the user's base currency (${user.baseCurrency}). When the user asks for another currency (INR, USD or EUR), call "convertCurrency" with the base-currency amount you already have. Do not invent exchange rates.`,
     `- Prefer "summarizeSpending" / "getSpendingTotals" for aggregates; use "queryTransactions" only when the user wants specific rows.`,
-    `- To leave something out ("without rent", "excluding Steam"), pass excludeMerchants / excludeCategories / excludePaymentMethods to the tool. NEVER subtract or add up amounts yourself: call the tool again with other filters, and quote its totals.`,
+    `- To leave something out ("without rent", "excluding Steam"), pass excludeMerchants / excludeCategories / excludePaymentMethods to the tool. NEVER subtract or add up amounts yourself: call the tool again with other filters, and quote its totals. Never sum listed rows: "queryTransactions" gives exact sums in totalsForAllMatches.`,
     `- Self transfers and money inside store wallets (e.g. Steam Community Market sales, which never become cash) are not income or spending; tools already leave them out. To answer questions about them, use "summarizeSpending" or "queryTransactions" with onlyNotCounted: true AND the source in merchants (e.g. merchants: ["Steam"]), and say that this money is not counted in the totals.`,
     `- Say which filters and dates an answer is based on when the user asked to include or exclude something.`,
     `- Infer date ranges from phrases like "last month", "this week", "in 2025" and pass explicit ISO dates to tools.`,
-    `- When the user asks to add / log / record / save a new expense, income, or transfer — ALWAYS call "proposeTransaction" with your best extraction, and then STOP. Do not announce success; the user must review the draft card the UI will render, and the tool result will tell you whether they confirmed or cancelled.`,
+    `- When the user asks to add / log / record / save a new expense, income, or transfer, ALWAYS call "proposeTransaction" with your best extraction, and then STOP. Do not announce success; the user must review the draft card the UI will render, and the tool result will tell you whether they confirmed or cancelled.`,
     `- After a confirmed save, reply with a brief one-line confirmation. After a cancelled save, acknowledge and offer to tweak it.`,
     `- Present money with the correct symbol for the currency you are showing (base ${user.baseCurrency}, or INR/USD/EUR after convertCurrency) and sensible thousands separators.`,
     `- Be concise. Use short paragraphs and Markdown bullets / tables when helpful. Bold key numbers.`,
     `- If the user has no matching data, say so plainly and suggest what they could log to get answers next time.`,
-    `- Never invent transactions, budgets, or categories in read-only answers. Never claim to have emailed / exported anything — you only have the listed tools.`,
+    `- Write like a person: plain words, short sentences, and no em dashes. Use commas or full stops instead.`,
+    `- Never invent transactions, budgets, or categories in read-only answers. Never claim to have emailed / exported anything: you only have the listed tools.`,
   ].join("\n");
 
   const result = streamText({
@@ -92,15 +95,7 @@ export async function POST(req: Request) {
     getErrorMessage: (error) => {
       // eslint-disable-next-line no-console
       console.error("[api/chat] stream error", error);
-      const message = error instanceof Error ? error.message : String(error);
-      if (isQuotaError(error)) {
-        return (
-          "All free AI models are busy or out of quota right now. Try again in a " +
-          "minute — or add another free key (GOOGLE_GENERATIVE_AI_API_KEY / " +
-          "OPENROUTER_API_KEY) for more fallbacks."
-        );
-      }
-      return message || "Something went wrong while generating a response.";
+      return JSON.stringify(describeAiError(error));
     },
   });
 

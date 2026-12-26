@@ -7,6 +7,8 @@ import { EmailConnection } from "@/models/EmailConnection";
 import { Transaction } from "@/models/Transaction";
 import { ImportedEmail, type ImportedEmailStatus } from "@/models/ImportedEmail";
 import { stripInvisible } from "@/lib/gmail/client";
+import { SUPPORT_EMAIL } from "@/lib/site";
+import { isGmailFull } from "@/lib/gmail/capacity";
 import { isGmailConfigured } from "@/lib/gmail/oauth";
 import { isAiConfigured } from "@/lib/ai/model";
 import { syncConnection } from "@/lib/gmail/sync";
@@ -19,6 +21,9 @@ import type { DraftTransaction } from "@/types/draft-transaction";
 export interface GmailStatus {
   configured: boolean;
   aiConfigured: boolean;
+  /** No places left for new Gmail accounts, see lib/gmail/capacity. */
+  full: boolean;
+  supportEmail: string;
   connection: {
     email: string;
     status: "active" | "error" | "revoked";
@@ -49,6 +54,8 @@ export async function getGmailStatus(appUserId: string): Promise<GmailStatus> {
   return {
     configured: isGmailConfigured(),
     aiConfigured: isAiConfigured(),
+    full: conn ? false : await isGmailFull(appUserId),
+    supportEmail: SUPPORT_EMAIL,
     connection: conn
       ? {
           email: conn.email,

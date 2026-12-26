@@ -79,6 +79,8 @@ export const DraftTransactionSchema = z.object({
 });
 
 export type DraftTransaction = z.infer<typeof DraftTransactionSchema>;
+/** A draft whose amount may be missing: the input didn't say, so the user adds it. */
+export type ParsedDraft = Omit<DraftTransaction, "amount"> & { amount?: number };
 export type DraftTransactionItem = z.infer<typeof DraftTransactionItemSchema>;
 
 export type DraftSource = "nlp" | "ocr" | "manual" | "email";

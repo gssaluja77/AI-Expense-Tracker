@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import {
+  NotATransactionError,
   parseTransactionFromImage,
   parseTransactionFromText,
 } from "@/lib/ai/parse-transaction";
@@ -10,9 +11,11 @@ import {
   rateLimitHeaders,
   rateLimitMessage,
 } from "@/lib/cache/rate-limit";
-import { AI_NOT_CONFIGURED_MESSAGE, isAiConfigured, isQuotaError } from "@/lib/ai/model";
+import { isAiConfigured } from "@/lib/ai/model";
+import { AI_SETUP_ERROR, describeAiError } from "@/lib/ai/errors";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 /**
@@ -38,7 +41,7 @@ export async function POST(req: Request) {
 
   if (!isAiConfigured()) {
     return NextResponse.json(
-      { error: AI_NOT_CONFIGURED_MESSAGE },
+      { ...AI_SETUP_ERROR, error: "This needs AI, which isn't set up yet. You can add it yourself with Add transaction." },
       { status: 503 }
     );
   }
@@ -84,7 +87,7 @@ export async function POST(req: Request) {
       }
 
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const draft = await parseTransactionFromImage({
+      const { draft } = await parseTransactionFromImage({
         bytes,
         mimeType: file.type,
         baseCurrency,
@@ -103,8 +106,8 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const draft = await parseTransactionFromText(text, baseCurrency);
-      return NextResponse.json({ draft }, { headers: rateLimitHeaders(gate) });
+      const result = await parseTransactionFromText(text, baseCurrency);
+      return NextResponse.json(result, { headers: rateLimitHeaders(gate) });
     }
 
     return NextResponse.json(
@@ -112,21 +115,26 @@ export async function POST(req: Request) {
       { status: 415 }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof NotATransactionError) {
+      const error = contentType.includes("multipart/form-data")
+        ? "That doesn't look like a receipt. Try a clear photo of a bill or payment confirmation."
+        : err.intent === "question"
+          ? "That looks like a question. Chat can answer it for you."
+          : "That doesn't look like a transaction. Try something like “Spent 450 on dinner yesterday”.";
+      return NextResponse.json({ error, isQuestion: err.intent === "question" }, { status: 422 });
+    }
     // eslint-disable-next-line no-console
     console.error("[api/transactions/parse] failed", err);
-    if (isQuotaError(err)) {
+    const info = describeAiError(err);
+    if (info.kind === "down") {
       return NextResponse.json(
-        {
-          error:
-            "All free AI models are busy or out of quota right now. Please try again in a minute.",
-        },
-        { status: 429 }
+        { ...info, error: "We couldn't read that this time. Try again, or add it yourself with Add transaction." },
+        { status: 502 }
       );
     }
     return NextResponse.json(
-      { error: message || "Could not parse that input." },
-      { status: 500 }
+      { ...info, error: `${info.error} You can still add it yourself with Add transaction.` },
+      { status: 429 }
     );
   }
 }

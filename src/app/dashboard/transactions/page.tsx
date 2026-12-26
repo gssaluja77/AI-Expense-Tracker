@@ -21,7 +21,7 @@ import { DashboardNlpEntry } from "@/components/dashboard/DashboardNlpEntry";
 import type { TransactionType } from "@/types/transaction";
 import { listSplitContacts } from "@/lib/splits/queries";
 
-export const metadata = { title: "Transactions · TrackFlow" };
+export const metadata = { title: "Transactions" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -134,15 +134,14 @@ export default async function TransactionsPage({
     });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-4 sm:space-y-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold tracking-tight md:text-3xl">
           Transactions
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Search, filter, and manage every expense, income, and transfer. Your
-          AI-powered entry, receipt OCR, and chat are plugged into this same
-          feed.
+        <p className="hidden text-sm text-slate-600 dark:text-slate-400 sm:block">
+          Search, filter, and manage every expense, income, and transfer. Anything you type, scan
+          or import from Gmail shows up here.
         </p>
       </header>
 
@@ -174,16 +173,16 @@ export default async function TransactionsPage({
           icon={Wallet}
           label="Net"
           value={formatCurrency(net, baseCurrency)}
-          sub={net >= 0 ? "Positive flow" : "Spending outpaces income"}
+          sub={net >= 0 ? "Positive flow" : "Spent more than earned"}
           tone={net >= 0 ? "positive" : "negative"}
         />
       </section>
 
       {stats.notCounted.count > 0 && filters.show !== "uncounted" ? (
-        <p className="!mt-3 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-          <EyeOff className="h-3.5 w-3.5" />
+        <p className="!mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          <EyeOff className="mr-1.5 inline h-3.5 w-3.5 align-text-bottom" />
           {stats.notCounted.count} {stats.notCounted.count === 1 ? "entry" : "entries"} worth{" "}
-          {formatCurrency(stats.notCounted.total, baseCurrency)} left out of these totals (transfers and store-wallet money).
+          {formatCurrency(stats.notCounted.total, baseCurrency)} left out of these totals (transfers and store-wallet money).{" "}
           <Link href="/dashboard/transactions?show=uncounted" className="font-medium text-brand-600 hover:underline dark:text-brand-300">
             Show them
           </Link>
@@ -226,21 +225,21 @@ function StatCard({
 }) {
   const toneClass =
     tone === "positive"
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-emerald-700 dark:text-emerald-400"
       : tone === "negative"
         ? "text-rose-600 dark:text-rose-400"
         : "text-slate-500 dark:text-slate-400";
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
           {label}
         </span>
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-950/50 dark:text-brand-300">
+        <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg min-[360px]:flex bg-brand-50 text-brand-600 dark:bg-brand-950/50 dark:text-brand-300">
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-3 truncate text-xl font-bold tracking-tight sm:text-2xl">
+      <p className="mt-2 truncate text-[clamp(0.95rem,4.8vw,1.5rem)] font-bold tracking-tight tabular-nums sm:mt-3">
         {value}
       </p>
       <p className={`mt-1 truncate text-xs font-medium ${toneClass}`}>{sub}</p>

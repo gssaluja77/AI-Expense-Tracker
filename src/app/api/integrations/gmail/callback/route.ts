@@ -5,6 +5,7 @@ import { connectToDatabase } from "@/lib/db/mongodb";
 import { EmailConnection } from "@/models/EmailConnection";
 import { encryptSecret, verifyPayload } from "@/lib/crypto/secrets";
 import { GMAIL_SCOPE, appOrigin, exchangeCodeForTokens, gmailRedirectUri, revokeToken } from "@/lib/gmail/oauth";
+import { recordGmailGrant } from "@/lib/gmail/capacity";
 import { getProfile } from "@/lib/gmail/client";
 import { startBackgroundSync } from "@/lib/gmail/background";
 
@@ -82,6 +83,9 @@ export async function GET(req: NextRequest) {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
+    await recordGmailGrant(user.appUserId, profile.emailAddress).catch((err) =>
+      console.warn("[gmail/callback] could not record the grant", err)
+    );
     await startBackgroundSync(conn._id.toString());
 
     return done("connected");

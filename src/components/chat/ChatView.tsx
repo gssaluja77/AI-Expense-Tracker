@@ -238,7 +238,7 @@ export function ChatView({
 
   return (
     <div
-      className="relative mx-auto flex h-[calc(100dvh-10rem-var(--review-banner,0px))] w-full max-w-5xl flex-col gap-0 md:h-[calc(100dvh-6rem-var(--review-banner,0px))] md:flex-row md:gap-4"
+      className="relative mx-auto flex h-[calc(100%-var(--review-banner,0px))] w-full max-w-5xl flex-col gap-0 md:h-[calc(100dvh-6rem-var(--review-banner,0px))] md:flex-row md:gap-4"
     >
       {/* Mobile: dim background when history drawer is open */}
       {mobileHistoryOpen ? (
@@ -252,9 +252,10 @@ export function ChatView({
 
       {/* History — desktop: sidebar; mobile: slide-over from the left */}
       <aside
+        aria-label="Chat history"
         className={cn(
           "z-50 flex w-[min(18rem,88vw)] flex-shrink-0 flex-col border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950",
-          "fixed inset-y-0 left-0 border-r shadow-xl transition-transform duration-200 ease-out md:static md:z-0 md:h-auto md:w-64 md:max-h-none md:translate-x-0 md:border md:shadow-none md:rounded-xl md:pb-2",
+          "fixed inset-y-0 left-0 pb-[env(safe-area-inset-bottom,0px)] pt-[env(safe-area-inset-top,0px)] md:pt-0 border-r shadow-xl transition-transform duration-200 ease-out md:static md:z-0 md:h-auto md:w-64 md:max-h-none md:translate-x-0 md:border md:shadow-none md:rounded-xl md:pb-2",
           mobileHistoryOpen
             ? "translate-x-0"
             : "-translate-x-full pointer-events-none md:pointer-events-auto md:translate-x-0"
@@ -282,7 +283,7 @@ export function ChatView({
               title={
                 activeHasMessages
                   ? "Start a new conversation"
-                  : "You already have an empty chat — send a message first"
+                  : "You already have an empty chat. Send a message first"
               }
             >
               {busyId === "__new__" ? (
@@ -290,7 +291,7 @@ export function ChatView({
               ) : (
                 <Plus className="h-3.5 w-3.5" />
               )}
-              <span className="hidden sm:inline">New</span>
+              <span>New</span>
             </button>
           </div>
         </div>
@@ -342,14 +343,14 @@ export function ChatView({
                   >
                     {c.title}
                   </span>
-                  <span className="shrink-0 text-[10px] text-slate-400">
+                  <span className="shrink-0 text-[10px] text-slate-500">
                     {formatListTime(c.updatedAt)}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void deleteConversation(c.id)}
-                  className="mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                  className="mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 transition group-hover:opacity-100 md:opacity-0 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                   title="Delete chat"
                   aria-label="Delete chat"
                 >
@@ -375,6 +376,15 @@ export function ChatView({
           >
             <PanelLeft className="h-4 w-4" />
             Past chats
+          </button>
+          <button
+            type="button"
+            onClick={() => void newChat()}
+            disabled={busyId === "__new__" || !activeHasMessages}
+            className="ml-auto inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-brand-600 transition hover:bg-brand-50 disabled:opacity-40 dark:text-brand-300 dark:hover:bg-brand-950/40"
+          >
+            {busyId === "__new__" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            New chat
           </button>
         </div>
         <ChatThread
@@ -499,9 +509,9 @@ function ChatThread({
             </span>
             Chat with your data
           </h1>
-          <p className="mt-1 text-xs text-slate-600 sm:text-sm dark:text-slate-400">
+          <p className="mt-1 hidden text-xs text-slate-600 sm:block sm:text-sm dark:text-slate-400">
             Totals from your data are in <strong>{baseCurrency}</strong>. Ask for
-            USD or INR equivalents anytime — live FX rates are used for
+            USD or INR equivalents anytime. Live FX rates are used for
             conversions. History saves automatically.
           </p>
         </div>
@@ -552,7 +562,8 @@ function ChatThread({
               }
             }}
             rows={1}
-            placeholder="Ask about your spending, budgets, trends…"
+            placeholder="Ask about your spending…"
+            aria-label="Ask about your spending"
             className="max-h-40 min-h-[2.25rem] flex-1 resize-none bg-transparent px-1 py-1.5 text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
           />
           {isStreaming ? (
@@ -575,7 +586,7 @@ function ChatThread({
             </button>
           )}
         </div>
-        <p className="mt-2 px-1 text-[11px] text-slate-400 dark:text-slate-500">
+        <p className="mt-2 hidden px-1 text-[11px] text-slate-500 dark:text-slate-400 md:block">
           Press <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] dark:bg-slate-800">Enter</kbd> to send · <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] dark:bg-slate-800">Shift</kbd> + <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] dark:bg-slate-800">Enter</kbd> for newline
         </p>
       </form>
@@ -607,54 +618,70 @@ function ChatErrorBanner({
   error: Error;
   onRetry: () => void;
 }) {
-  const message = extractErrorMessage(error);
-  const isRateLimit = /rate limit|per-minute|per-hour|daily.*limit|too quickly|429/i.test(
-    message
-  );
+  const info = readChatError(error);
+  const [wait, setWait] = useState(0);
 
-  if (isRateLimit) {
-    return (
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-        <p className="flex items-center gap-1.5 font-medium">
-          <Clock className="h-3.5 w-3.5" />
-          Slow down a bit
-        </p>
-        <p className="mt-1 opacity-80">{message}</p>
-      </div>
-    );
-  }
+  // Count down to when a retry has a real chance.
+  useEffect(() => {
+    const until = Date.now() + (info.retryAfterSec ?? 0) * 1000;
+    const tick = () => setWait(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error]);
 
+  const waiting = info.kind === "busy" && wait > 0;
   return (
-    <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
-      <p className="font-medium">Something went wrong.</p>
-      <p className="mt-1 opacity-80">{message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300 dark:hover:bg-rose-900/60"
-      >
-        <RefreshCw className="h-3 w-3" />
-        Retry
-      </button>
+    <div
+      role="alert"
+      className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
+    >
+      <p className="flex items-center gap-1.5 font-medium">
+        <Clock className="h-4 w-4 shrink-0" />
+        {info.title}
+      </p>
+      <p className="mt-1 opacity-90">{info.message}</p>
+      {info.kind === "daily" || info.kind === "setup" ? null : (
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={waiting}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-900 transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900/60"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          {waiting ? `Try again in ${wait}s` : "Try again"}
+        </button>
+      )}
     </div>
   );
 }
 
-/** Pull the friendliest possible message out of whatever `useChat` threw. */
-function extractErrorMessage(error: Error): string {
-  const raw = error.message || "";
-  // AI SDK sometimes forwards the entire JSON body as the message. Try to
-  // unwrap `{ "error": "..." }` so the user sees a clean one-liner.
-  if (raw.trim().startsWith("{")) {
-    try {
-      const parsed = JSON.parse(raw) as { error?: string; message?: string };
-      if (typeof parsed.error === "string" && parsed.error) return parsed.error;
-      if (typeof parsed.message === "string" && parsed.message) return parsed.message;
-    } catch {
-      /* fall through */
+const CHAT_ERROR_TITLES = {
+  busy: "One moment",
+  daily: "That's all for today",
+  down: "No answer this time",
+  setup: "AI isn't available",
+  offline: "Can't connect",
+} as const;
+
+/** The server sends `{ kind, error, retryAfterSec }`; anything else is a connection problem. */
+function readChatError(error: Error) {
+  try {
+    const p = JSON.parse(error.message) as { kind?: string; error?: string; retryAfterSec?: number };
+    if (p.error && p.kind && p.kind in CHAT_ERROR_TITLES) {
+      const kind = p.kind as keyof typeof CHAT_ERROR_TITLES;
+      return { kind, title: CHAT_ERROR_TITLES[kind], message: p.error, retryAfterSec: p.retryAfterSec };
     }
+  } catch {
+    /* not from our server */
   }
-  return raw || "Unknown error.";
+  return {
+    kind: "offline" as const,
+    title: CHAT_ERROR_TITLES.offline,
+    message: "TrackFlow didn't respond. Check your internet connection and try again.",
+    retryAfterSec: undefined,
+  };
 }
 
 function EmptyState({
@@ -721,7 +748,7 @@ function MessageBubble({
 
       <div
         className={cn(
-          "max-w-[85%] space-y-2",
+          "min-w-0 max-w-[88%] space-y-2 sm:max-w-[85%]",
           isUser ? "items-end text-right" : "items-start"
         )}
       >
@@ -733,7 +760,7 @@ function MessageBubble({
               <div
                 key={i}
                 className={cn(
-                  "whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+                  "whitespace-pre-wrap break-words rounded-2xl [overflow-wrap:anywhere] px-4 py-2.5 text-sm leading-relaxed",
                   isUser
                     ? "bg-brand-600 text-white"
                     : "bg-slate-100 text-slate-900 dark:bg-slate-800/80 dark:text-slate-200"
@@ -874,12 +901,14 @@ function prettyToolName(name: string): string {
 
 /**
  * Tiny Markdown-lite renderer: supports **bold**, *italic*, `code`, and
- * bullet lists. Keeps bundle size flat — good enough for financial
+ * lists, headings and tables. Keeps bundle size flat — good enough for financial
  * summaries and obviates a react-markdown dependency.
  */
 function InlineMarkdown({ text }: { text: string }) {
-  const lines = text.split("\n");
+  // Models love em dashes however they are asked; a hyphen reads more natural.
+  const lines = text.replace(/[ \t]*\u2014[ \t]*/g, " - ").split("\n");
   const blocks: Array<
+    | { type: "table"; head: string[]; rows: string[][] }
     | { type: "p"; lines: string[] }
     | { type: "ul"; items: string[] }
     | { type: "ol"; items: string[] }
@@ -889,8 +918,22 @@ function InlineMarkdown({ text }: { text: string }) {
     if (buf.length) blocks.push({ type: "p", lines: buf });
     buf = [];
   };
-  for (const raw of lines) {
-    const line = raw.trimEnd();
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n].trimEnd();
+    if (isTableRow(line) && isTableRule(lines[n + 1])) {
+      flush();
+      const rows: string[][] = [];
+      n++; // the |---|---| line
+      while (isTableRow(lines[n + 1])) rows.push(tableCells(lines[++n]));
+      blocks.push({ type: "table", head: tableCells(line), rows });
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      blocks.push({ type: "p", lines: [`**${heading[1].replace(/\*\*/g, "")}**`] });
+      continue;
+    }
     const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
     const numbered = /^\s*\d+\.\s+(.*)$/.exec(line);
     if (bullet) {
@@ -914,6 +957,36 @@ function InlineMarkdown({ text }: { text: string }) {
   return (
     <>
       {blocks.map((b, i) => {
+        if (b.type === "table") {
+          // The first column names the row; the rest are figures.
+          const align = (j: number) => (j === 0 ? "text-left" : "whitespace-nowrap text-right tabular-nums");
+          return (
+            <div key={i} role="region" aria-label="Table" tabIndex={0} className="-mx-1 my-2 max-w-full overflow-x-auto overscroll-x-contain">
+              <table className="w-full border-collapse whitespace-normal text-[13px] leading-snug [overflow-wrap:normal]">
+                <thead>
+                  <tr className="border-b border-slate-300 dark:border-slate-600">
+                    {b.head.map((h, j) => (
+                      <th key={j} className={cn("px-2 py-1.5 font-semibold", align(j))}>
+                        {renderInline(h)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((r, k) => (
+                    <tr key={k} className="border-b border-slate-200 last:border-0 dark:border-slate-700/60">
+                      {b.head.map((_, j) => (
+                        <td key={j} className={cn("px-2 py-1.5", align(j))}>
+                          {renderInline(r[j] ?? "")}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
         if (b.type === "ul") {
           return (
             <ul key={i} className="ml-4 list-disc space-y-1">
@@ -946,6 +1019,15 @@ function InlineMarkdown({ text }: { text: string }) {
     </>
   );
 }
+
+const isTableRow = (line?: string) => /^\s*\|.*\|\s*$/.test(line ?? "");
+const isTableRule = (line?: string) => isTableRow(line) && /^[\s|:-]+$/.test(line!) && line!.includes("-");
+const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((c) => c.trim());
 
 function renderInline(text: string): React.ReactNode {
   // Split on **bold**, *italic*, and `code` while preserving separators.

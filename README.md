@@ -6,7 +6,7 @@ An AI-powered, offline-capable PWA Expense Tracker. Built with Next.js 15 (App R
 
 | Module | Status | Description |
 | --- | --- | --- |
-| Gmail auto-import | ✅ | Connect Gmail (read-only). Card / UPI / bank alerts, receipts and subscription renewals become transactions automatically; uncertain ones wait in a review inbox. Duplicate detection, sender ignore list, adjustable strictness. The first import starts at the beginning of the current month (or 7–180 days back); after that, only new mail is read. |
+| Gmail auto-import | ✅ | Connect Gmail (read-only). Card / UPI / bank alerts, receipts and subscription renewals become transactions automatically; uncertain ones wait in a review inbox. Duplicate detection, sender ignore list, adjustable strictness. The first import starts at the beginning of the current month (or 7-180 days back); after that, only new mail is read. |
 | Free AI with fallback | ✅ | Every AI call goes through a chain of free models (several Gemini models → OpenRouter `:free` models → `openrouter/free`). If one is rate-limited or out of quota, the next takes over. |
 | AI Engine (NLP) | ✅ | Free-text like *"Spent 500 on dinner"* becomes a structured transaction. |
 | AI Engine (Vision) | ✅ | Receipt photo / PDF → OCR + field extraction. |
@@ -23,6 +23,8 @@ An AI-powered, offline-capable PWA Expense Tracker. Built with Next.js 15 (App R
 
 Everything runs on free tiers: MongoDB Atlas M0, Vercel Hobby, Google AI Studio (Gemini), Gmail API, optional Upstash Redis.
 
+See [ROADMAP.md](ROADMAP.md) for planned features.
+
 ## Tech Stack
 
 - **Framework:** Next.js 15+ (App Router) + React 19
@@ -30,8 +32,8 @@ Everything runs on free tiers: MongoDB Atlas M0, Vercel Hobby, Google AI Studio 
 - **Styling:** Tailwind CSS (mobile-first, dark mode via `class`, defaults to dark)
 - **Database:** MongoDB Atlas via Mongoose
 - **Cache:** Upstash Redis (serverless)
-- **Auth:** NextAuth v5 (Auth.js) — Google, Facebook
-- **AI:** Vercel AI SDK — fallback chain of free models (Google Gemini free tier → OpenRouter `:free` models)
+- **Auth:** NextAuth v5 (Auth.js): Google, Facebook
+- **AI:** Vercel AI SDK: fallback chain of free models (Google Gemini free tier → OpenRouter `:free` models)
 - **Email:** Gmail REST API (read-only), plain `fetch`, no extra SDK
 - **Icons:** Lucide React
 
@@ -110,7 +112,7 @@ src/
 
 ## Security Notes
 
-All AI and DB interactions flow through **Server Actions** or **protected Route Handlers** — no secrets or direct DB access ever reach the client.
+All AI and DB interactions flow through **Server Actions** or **protected Route Handlers**. No secrets or direct DB access ever reach the client.
 
 ## License
 
