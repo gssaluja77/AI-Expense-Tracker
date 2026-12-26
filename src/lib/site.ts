@@ -7,7 +7,7 @@ function resolveSiteUrl(): string {
 
 export const SITE_URL = resolveSiteUrl();
 /** Shown on public pages and in messages. Set SUPPORT_EMAIL to change it. */
-export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL?.trim() || "support@trackflow.app";
+export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL?.trim() || "mytrackflow.support@gmail.com";
 
 export const SITE_NAME = "TrackFlow";
 export const SITE_TITLE = "TrackFlow: expense tracker that adds expenses for you";
