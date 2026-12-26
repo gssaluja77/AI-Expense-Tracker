@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { BellRing, Loader2, Share, Smartphone } from "lucide-react";
+import { PushDeviceList, type PushDevice } from "@/components/settings/PushDeviceList";
 import { cn } from "@/lib/utils/cn";
 import {
+  listPushDevicesAction,
   removePushSubscriptionAction,
   savePushSubscriptionAction,
   sendTestPushAction,
@@ -38,9 +40,9 @@ function isStandalone(): boolean {
 
 function deviceLabel(): string {
   const ua = navigator.userAgent;
-  const os = /Android/.test(ua) ? "Android" : isIos() ? "iPhone/iPad" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "device";
+  const os = /iPhone|iPod/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : isIos() ? "iPad" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "device";
   const browser = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  return `${browser} on ${os}`;
+  return isStandalone() ? `TrackFlow app on ${os}` : `${browser} on ${os}`;
 }
 
 /** True when the browser's subscription was made with a different server key. */
@@ -85,6 +87,29 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
   const [state, setState] = useState<State>("loading");
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const [devices, setDevices] = useState<PushDevice[]>([]);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  /** Read the list again. Failing is fine: it's extra information. */
+  const refreshDevices = useCallback(async () => {
+    try {
+      const [list, reg] = await Promise.all([
+        listPushDevicesAction(),
+        "serviceWorker" in navigator ? navigator.serviceWorker.getRegistration() : undefined,
+      ]);
+      const sub = await reg?.pushManager?.getSubscription();
+      setCurrent(sub?.endpoint ?? null);
+      // Newest first, with this device on top.
+      setDevices(
+        list.sort((a, b) =>
+          a.endpoint === sub?.endpoint ? -1 : b.endpoint === sub?.endpoint ? 1 : b.createdAt.localeCompare(a.createdAt)
+        )
+      );
+    } catch {
+      /* keep what we have */
+    }
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -100,8 +125,10 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
       await registerDevice(vapidPublicKey).catch((err) =>
         setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not register this device." })
       );
-    })().catch(() => setState("unsupported"));
-  }, [vapidPublicKey]);
+    })()
+      .catch(() => setState("unsupported"))
+      .finally(() => void refreshDevices());
+  }, [vapidPublicKey, refreshDevices]);
 
   const enable = () =>
     startTransition(async () => {
@@ -119,6 +146,7 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
       } catch (err) {
         setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not enable notifications." });
       }
+      await refreshDevices();
     });
 
   const disable = () =>
@@ -131,7 +159,23 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
         await sub.unsubscribe().catch(() => undefined);
       }
       setState("off");
+      await refreshDevices();
     });
+
+  const removeDevice = async (device: PushDevice) => {
+    if (device.endpoint === current) return disable();
+    setRemoving(device.endpoint);
+    setMessage(null);
+    try {
+      const res = await removePushSubscriptionAction(device.endpoint);
+      if (!res.ok) setMessage({ tone: "error", text: res.error });
+      await refreshDevices();
+    } catch {
+      setMessage({ tone: "error", text: "Could not remove it. Please try again." });
+    } finally {
+      setRemoving(null);
+    }
+  };
 
   const test = () =>
     startTransition(async () => {
@@ -142,6 +186,7 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
       } catch (err) {
         setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not send a test." });
       }
+      await refreshDevices();
     });
 
   const button =
@@ -198,6 +243,13 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
           {message.text}
         </p>
       ) : null}
+
+      <PushDeviceList
+        devices={devices}
+        currentEndpoint={current}
+        busyEndpoint={removing ?? (pending ? current : null)}
+        onRemove={removeDevice}
+      />
     </div>
   );
 }

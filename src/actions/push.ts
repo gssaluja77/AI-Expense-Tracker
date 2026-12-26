@@ -26,8 +26,15 @@ export async function savePushSubscriptionAction(input: unknown): Promise<PushAc
 
   await connectToDatabase();
   const _id = new Types.ObjectId(user.appUserId);
-  // Replace any existing entry for this device, keep the newest N devices.
-  await User.updateOne({ _id }, { $pull: { pushSubscriptions: { endpoint: parsed.data.endpoint } } });
+  // Already known: refresh it in place, so "added on" stays true.
+  const { endpoint, keys, label } = parsed.data;
+  const known = await User.updateOne(
+    { _id, "pushSubscriptions.endpoint": endpoint },
+    { $set: { "pushSubscriptions.$.keys": keys, ...(label ? { "pushSubscriptions.$.label": label } : {}) } }
+  );
+  if (known.matchedCount) return { ok: true };
+
+  // New device. Keep the newest N.
   const saved = await User.updateOne(
     { _id },
     {
