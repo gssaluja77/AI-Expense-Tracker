@@ -222,8 +222,11 @@ export function PushDeviceRow({ vapidPublicKey: rawKey }: { vapidPublicKey: stri
       {state === "ios-install" ? (
         <p className="mt-3 flex items-start gap-2 rounded-xl bg-sky-50 px-3 py-2.5 text-xs text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
           <Share className="mt-0.5 h-4 w-4 shrink-0" />
-          On iPhone, notifications need the app on your Home Screen: tap <strong>Share</strong> →{" "}
-          <strong>Add to Home Screen</strong>, open TrackFlow from there, and come back to this page.
+          {/* One element: loose text and <strong> would each become a flex column. */}
+          <span>
+            On iPhone, notifications only work from the installed app. Tap <strong>Share</strong>, then{" "}
+            <strong>Add to Home Screen</strong>. Open TrackFlow from its new icon and come back to this page.
+          </span>
         </p>
       ) : null}
 
