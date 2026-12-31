@@ -14,6 +14,9 @@ import {
   invalidateUserDashboardCaches,
   resolveBaseAmount,
 } from "@/lib/transactions/persist";
+import { MERGE_FIELDS } from "@/lib/transactions/merge-rules";
+import { MergeError, findMergeCandidates, mergeTransactions } from "@/lib/transactions/merge";
+import type { TransactionListItem } from "@/lib/transactions/queries";
 import { countingFields } from "@/lib/counting/rules";
 import { planFor } from "@/lib/counting/store";
 import { LIMITS } from "@/lib/validation/forms";
@@ -413,4 +416,55 @@ export async function deleteTransactionAction(
   scheduleSubscriptionScan(user.appUserId, user.baseCurrency);
 
   return { ok: true, data: { id: result._id.toString() } };
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                   Merge                                    */
+/* -------------------------------------------------------------------------- */
+
+const IdSchema = z.string().refine((v) => Types.ObjectId.isValid(v), "Invalid transaction id.");
+const CandidatesSchema = z.object({ id: IdSchema, search: z.string().trim().max(80).optional() });
+
+/** Entries that may be the same payment as `id`, most likely first. */
+export async function listMergeCandidatesAction(
+  input: z.input<typeof CandidatesSchema>
+): Promise<ActionResult<TransactionListItem[]>> {
+  const user = await requireUser();
+  const parsed = CandidatesSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Invalid request." };
+  return { ok: true, data: await findMergeCandidates(user.appUserId, parsed.data.id, parsed.data.search || undefined) };
+}
+
+const Side = z.enum(["keep", "other"]);
+const MergeSchema = z
+  .object({
+    keepId: IdSchema,
+    otherId: IdSchema,
+    picks: z.object({ amount: Side, merchant: Side, category: Side, date: Side } satisfies Record<
+      (typeof MERGE_FIELDS)[number],
+      typeof Side
+    >),
+  })
+  .refine((v) => v.keepId !== v.otherId, "Pick a different entry.");
+
+/** Two entries for one payment become one. */
+export async function mergeTransactionsAction(
+  input: z.input<typeof MergeSchema>
+): Promise<ActionResult<{ id: string }>> {
+  const user = await requireUser();
+  const parsed = MergeSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Invalid request." };
+
+  try {
+    const merged = await mergeTransactions(user.appUserId, parsed.data);
+    await invalidateUserDashboardCaches(user.appUserId);
+    revalidatePath("/dashboard", "layout");
+    scheduleBudgetAlerts(user.appUserId, merged.type, merged.category);
+    scheduleSubscriptionScan(user.appUserId, user.baseCurrency);
+    return { ok: true, data: { id: merged._id.toString() } };
+  } catch (err) {
+    if (err instanceof MergeError) return { ok: false, error: err.message };
+    console.error("[transactions] merge failed", err);
+    return { ok: false, error: "Could not merge them. Nothing was changed. Please try again." };
+  }
 }

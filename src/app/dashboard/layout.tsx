@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { TopNav } from "@/components/layout/TopNav";
 import { DialogFocus } from "@/components/ui/DialogFocus";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MobileTopBar } from "@/components/layout/MobileTopBar";
@@ -31,7 +31,7 @@ export default async function DashboardLayout({
   ]);
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       {/* First stop for keyboard users: past the menu, straight to the page. */}
       <a
         href="#main"
@@ -40,9 +40,9 @@ export default async function DashboardLayout({
         Skip to content
       </a>
       <DialogFocus />
-      <Sidebar user={user} />
+      <TopNav user={user} pendingReviews={pulse.count} />
       {/* Mobile: lock column to viewport so header + bottom nav stay put while only <main> scrolls. */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col max-md:h-dvh max-md:max-h-dvh md:min-h-dvh">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col max-md:h-dvh max-md:max-h-dvh">
         <MobileTopBar user={user} />
         <main
           id="main"

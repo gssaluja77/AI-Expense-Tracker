@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { X, Loader2 } from "lucide-react";
+import { X, Loader2, Merge } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useFormErrors } from "@/lib/hooks/useFormErrors";
 import { FieldError } from "@/components/ui/FieldError";
@@ -32,6 +32,8 @@ interface TransactionFormDialogProps {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Editing only: this and another entry are the same payment. */
+  onMerge?: (transaction: TransactionListItem) => void;
   /** When provided the dialog acts as an editor, otherwise a creator. */
   transaction?: TransactionListItem | null;
   baseCurrency: string;
@@ -46,6 +48,7 @@ export function TransactionFormDialog(props: TransactionFormDialogProps) {
 function TransactionFormDialogBody({
   onClose,
   onSaved,
+  onMerge,
   transaction,
   baseCurrency,
   categorySuggestions,
@@ -58,6 +61,8 @@ function TransactionFormDialogBody({
   const errorFor = (name: string) => errors[name] ?? fieldErrors[name]?.[0];
   const [type, setType] = useState<TxType>(transaction?.type ?? "expense");
   const [method, setMethod] = useState<PaymentMethod | "">(transaction?.paymentMethod ?? "");
+  /** Merging uses the saved entry, so typed changes have to be saved first. */
+  const [changed, setChanged] = useState(false);
   const categoryRef = useRef<HTMLInputElement>(null);
 
   // A self transfer is always a transfer, so the two fields move together.
@@ -70,6 +75,7 @@ function TransactionFormDialogBody({
   };
   const changeType = (next: TxType) => {
     setType(next);
+    setChanged(true);
     if (next !== "transfer" && method === "self_transfer") setMethod("");
   };
 
@@ -147,7 +153,7 @@ function TransactionFormDialogBody({
           </button>
         </div>
 
-        <form {...formProps} onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
+        <form {...formProps} onInput={() => setChanged(true)} onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
           <TypeSelector value={type} onChange={changeType} />
 
           <div className="grid grid-cols-3 gap-3">
@@ -283,7 +289,26 @@ function TransactionFormDialogBody({
             </p>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            {transaction && onMerge ? (
+              <div className="w-full sm:mr-auto sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => onMerge(transaction)}
+                  disabled={pending || changed}
+                  aria-describedby={changed ? "merge-hint" : undefined}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:w-auto dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Merge className="h-4 w-4" />
+                  Merge with another
+                </button>
+                {changed ? (
+                  <p id="merge-hint" className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Save your changes first to merge.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <button
               type="button"
               onClick={onClose}

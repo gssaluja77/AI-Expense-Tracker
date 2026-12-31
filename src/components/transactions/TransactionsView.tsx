@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useReducer, useState, useTransition } from "react";
 import {
   ArrowDownRight,
   ArrowLeftRight,
@@ -26,6 +26,7 @@ import { ReceiptScannerDialog } from "./ReceiptScannerDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SplitDialog } from "./SplitDialog";
 import { CountingDialog } from "./CountingDialog";
+import { MergeDialog } from "./MergeDialog";
 import { BottomSheet, sheetItemClass } from "@/components/ui/BottomSheet";
 import { PAYMENT_METHOD_LABELS } from "@/lib/constants/payment-methods";
 import { ActiveFilterChips, TransactionsSearchBar, type TransactionFilters } from "./TransactionsFilter";
@@ -68,12 +69,23 @@ export function TransactionsView({
   /** Phones: the row whose actions are open. */
   const [actionTarget, setActionTarget] = useState<TransactionListItem | null>(null);
   const [countingTarget, setCountingTarget] = useState<TransactionListItem | null>(null);
+  const [mergeTarget, setMergeTarget] = useState<TransactionListItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<TransactionListItem | null>(
     null
   );
   const [pendingDelete, startDelete] = useTransition();
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // After a change the new list arrives quickly, but Next.js can leave it
+  // waiting until something else redraws the page: the old rows stayed until
+  // the message below went away. So redraw a few times while it is showing.
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setInterval(redraw, 200);
+    return () => clearInterval(timer);
+  }, [feedback]);
 
   const onSaved = () => {
     setDialog(null);
@@ -238,6 +250,19 @@ export function TransactionsView({
         />
       ) : null}
 
+      {mergeTarget ? (
+        <MergeDialog
+          transaction={mergeTarget}
+          onClose={() => setMergeTarget(null)}
+          onMerged={() => {
+            setMergeTarget(null);
+            setFeedback("Merged into one entry.");
+            router.refresh();
+            setTimeout(() => setFeedback(null), 3000);
+          }}
+        />
+      ) : null}
+
       {splitTarget ? (
         <SplitDialog
           transaction={splitTarget}
@@ -256,6 +281,10 @@ export function TransactionsView({
         open={dialog !== null}
         onClose={() => setDialog(null)}
         onSaved={onSaved}
+        onMerge={(t) => {
+          setDialog(null);
+          setMergeTarget(t);
+        }}
         transaction={dialogTransaction}
         baseCurrency={baseCurrency}
         categorySuggestions={categorySuggestions}

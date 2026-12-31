@@ -8,7 +8,8 @@ import type { PaymentMethod } from "@/types/transaction";
  * amount at the same place on the same day. A duplicate is one payment
  * reported by DIFFERENT sources, e.g. a bank alert plus the shop's receipt.
  *
- * Callers only compare transactions with the same type, currency and amount.
+ * Callers only compare transactions with the same type and currency, and an
+ * amount that passes compareAmounts().
  */
 
 export type DuplicateVerdict = "duplicate" | "unsure" | "distinct";
@@ -26,6 +27,22 @@ export interface PaymentEvidence {
   day: string;
   merchant?: string;
   paymentMethod?: PaymentMethod;
+}
+
+/* -------------------------------- Amounts -------------------------------- */
+
+/** How far apart two amounts of one payment can be when one was rounded. */
+export const ROUNDING_GAP = 1;
+
+/**
+ * "rounded": 604.80 at the shop, 605 at the bank. Only when one side is a
+ * whole number and the gap is tiny, so it's worth asking but never certain.
+ */
+export function compareAmounts(a: number, b: number): "same" | "rounded" | "different" {
+  const gap = Math.abs(a - b);
+  if (gap < 0.011) return "same";
+  const whole = Number.isInteger(a) !== Number.isInteger(b);
+  return whole && gap < ROUNDING_GAP && gap <= Math.max(a, b) * 0.02 ? "rounded" : "different";
 }
 
 /* ------------------------------- Evidence -------------------------------- */

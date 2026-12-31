@@ -20,9 +20,11 @@ export interface NavItem {
   icon: LucideIcon;
   /** Shown in the phone tab bar (room for 4); the rest is under "More". */
   tab?: boolean;
+  /** On computers it sits under the profile picture instead of the top menu. */
+  inAccountMenu?: boolean;
 }
 
-/** Primary app navigation. Reused by Sidebar (desktop) + BottomNav (phone). */
+/** Primary app navigation. Reused by TopNav (computer) + BottomNav (phone). */
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard, tab: true },
   { href: "/dashboard/transactions", label: "Transactions", icon: ListChecks, tab: true },
@@ -37,7 +39,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: MessageSquareText,
     tab: true,
   },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings, inAccountMenu: true },
 ];
 
 export function isActiveNav(item: NavItem, pathname: string): boolean {
