@@ -12,9 +12,9 @@ import { isGmailFull } from "@/lib/gmail/capacity";
 import { isGmailConfigured } from "@/lib/gmail/oauth";
 import { isAiConfigured } from "@/lib/ai/model";
 import { syncConnection } from "@/lib/gmail/sync";
-import { knownWalletEvent, planCounting } from "@/lib/counting/rules";
+import { planCounting } from "@/lib/counting/rules";
 import { loadCountingRules } from "@/lib/counting/store";
-import { findOtherHalf } from "@/lib/gmail/self-transfer";
+import { findOtherHalfOfEmail } from "@/lib/gmail/self-transfer";
 import type { TransactionType } from "@/types/transaction";
 import type { DraftTransaction } from "@/types/draft-transaction";
 
@@ -162,15 +162,7 @@ export async function listImportedEmails(
 
   const rules = tab === "review" ? await loadCountingRules(appUserId) : [];
   const halves = await Promise.all(
-    docs.map((d) =>
-      tab === "review" && d.draft && d.draft.amount > 0 && !d.draft.insideWallet && !knownWalletEvent(d.from, d.subject)
-        ? findOtherHalf(
-            appUserId,
-            { ...d.draft, date: new Date(d.draft.date), kind: d.kind },
-            { ignoreImportId: d._id }
-          ).catch(() => null)
-        : null
-    )
+    docs.map((d) => (tab === "review" ? findOtherHalfOfEmail(appUserId, d).catch(() => null) : null))
   );
 
   const items = docs.map((d, i) => ({

@@ -39,7 +39,11 @@ import { sendPushToUser } from "@/lib/push/send";
 
 const OTHER_HALF_REASON = "Same amount moved the other way around the same time";
 const WALLET_REASON = "This money seems to stay in a store wallet";
-const LIST_CAP = 500;
+/**
+ * Gmail lists the newest first, so mail beyond this would never be reached.
+ * Ids are cheap (500 per request): keep it far above a year of money emails.
+ */
+const LIST_CAP = 10_000;
 const LOCK_MS = 3 * 60_000;
 const CURSOR_OVERLAP_MS = 60 * 60_000;
 const FETCH_CONCURRENCY = 5;
@@ -301,7 +305,7 @@ async function recordEmail(
   );
 }
 
-const POSSIBLE_DUPLICATE = "Possible duplicate";
+export const POSSIBLE_DUPLICATE = "Possible duplicate";
 const duplicateReason = (label: string) => `Same payment as "${label}", already recorded`;
 
 /** Re-judge emails held back as possible duplicates. No AI needed. */

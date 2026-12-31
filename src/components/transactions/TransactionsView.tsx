@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useReducer, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   ArrowDownRight,
   ArrowLeftRight,
@@ -18,6 +18,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useRedraw } from "@/lib/hooks/useRedraw";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
 import { deleteTransactionAction } from "@/actions/transactions";
 import type { TransactionListItem } from "@/lib/transactions/queries";
@@ -77,15 +78,7 @@ export function TransactionsView({
   const [pendingDelete, startDelete] = useTransition();
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // After a change the new list arrives quickly, but Next.js can leave it
-  // waiting until something else redraws the page: the old rows stayed until
-  // the message below went away. So redraw a few times while it is showing.
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setInterval(redraw, 200);
-    return () => clearInterval(timer);
-  }, [feedback]);
+  useRedraw(feedback);
 
   const onSaved = () => {
     setDialog(null);

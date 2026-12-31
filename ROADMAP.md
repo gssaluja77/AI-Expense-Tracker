@@ -11,24 +11,22 @@ Ideas for future versions, in the order they are worth building. Nothing here is
 | # | Feature | What it does | Why it matters |
 |---|---|---|---|
 | 1 | Statement import (PDF/CSV) | Upload a bank or card statement and add the missing transactions | Catches payments the bank never emails about, the biggest gap in Gmail import |
-| 2 | Approve several emails at once | Tick many emails under To Review, then add or dismiss them together | Clears a long review list quickly |
-| 3 | Monthly summary and unusual spending alerts | "Food is up 40% this month", sent as a notification | Tells you something without having to look |
-| 4 | Learn from corrections | Change a shop's category once and it is remembered | Fewer repeat fixes |
-| 5 | Suggested budgets | Propose limits based on past spending | Makes budgets easy to start |
-| 6 | Card bill tracking | Due dates and the amount owed on each card | Helps avoid late fees |
-| 7 | Duplicates across currencies | Match a dollar receipt to its rupee card alert | Stops foreign purchases counting twice |
-| 8 | Savings goals | Set a target and follow progress each month | Gives saving a purpose |
-| 9 | Offline entry | Add an expense with no signal and sync it later | Useful while travelling |
-| 10 | Shared household account | Two or more people track spending together | Biggest job, so it comes last |
+| 2 | Monthly summary and unusual spending alerts | "Food is up 40% this month", sent as a notification | Tells you something without having to look |
+| 3 | Learn from corrections | Change a shop's category once and it is remembered | Fewer repeat fixes |
+| 4 | Suggested budgets | Propose limits based on past spending | Makes budgets easy to start |
+| 5 | Card bill tracking | Due dates and the amount owed on each card | Helps avoid late fees |
+| 6 | Duplicates across currencies | Match a dollar receipt to its rupee card alert | Stops foreign purchases counting twice |
+| 7 | Savings goals | Set a target and follow progress each month | Gives saving a purpose |
+| 8 | Offline entry | Add an expense with no signal and sync it later | Useful while travelling |
+| 9 | Shared household account | Two or more people track spending together | Biggest job, so it comes last |
 
 ### Notes for building
 
 - **1. Statement import:** reuse the duplicate rules in `src/lib/gmail/duplicate-rules.ts`, so payments already imported from email are not added again. Read CSV files with plain code and keep AI for PDFs, to save the free allowance.
-- **2. Bulk approve:** leave out emails that ask a question, such as "Is this a self transfer?". Those need their own answer.
-- **4. Learn from corrections:** the "don't count" rules in `src/lib/counting` already remember a choice per shop. Categories can work the same way.
-- **7. Currencies:** exchange rates and card fees mean amounts never match exactly. Compare within a few percent, and ask instead of deciding.
-- **9. Offline entry:** the service worker (`public/sw.js`) only shows an offline page today. It would need a queue that sends saved entries later.
-- **10. Shared account:** every record belongs to one user today, so this changes the data model and permissions.
+- **3. Learn from corrections:** the "don't count" rules in `src/lib/counting` already remember a choice per shop. Categories can work the same way.
+- **6. Currencies:** exchange rates and card fees mean amounts never match exactly. Compare within a few percent, and ask instead of deciding.
+- **8. Offline entry:** the service worker (`public/sw.js`) only shows an offline page today. It would need a queue that sends saved entries later.
+- **9. Shared account:** every record belongs to one user today, so this changes the data model and permissions.
 
 ## AI chat
 

@@ -6,18 +6,20 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { EmailConnection } from "@/models/EmailConnection";
-import { ImportedEmail } from "@/models/ImportedEmail";
+import { ImportedEmail, type IImportedEmail } from "@/models/ImportedEmail";
 import { decryptSecret } from "@/lib/crypto/secrets";
 import { revokeToken } from "@/lib/gmail/oauth";
-import { claimSync, renewClaim } from "@/lib/gmail/sync";
+import { POSSIBLE_DUPLICATE, claimSync, renewClaim } from "@/lib/gmail/sync";
 import { continueInBackground, startBackgroundSync } from "@/lib/gmail/background";
 import { createEmailTransaction } from "@/lib/gmail/persist";
 import { invalidateUserDashboardCaches } from "@/lib/transactions/persist";
 import { detectSubscriptions } from "@/lib/subscriptions/detect";
 import { checkBudgetAlerts } from "@/lib/notifications/budget-alerts";
 import { PAYMENT_METHODS, TRANSFER_CATEGORY } from "@/lib/constants/payment-methods";
-import { saveCountingRule } from "@/lib/counting/store";
-import { findOtherHalf } from "@/lib/gmail/self-transfer";
+import { planFor, saveCountingRule } from "@/lib/counting/store";
+import { findOtherHalf, findOtherHalfOfEmail } from "@/lib/gmail/self-transfer";
+import { findDuplicate } from "@/lib/gmail/duplicates";
+import { MAX_BULK_REVIEW, MAX_IMPORT_DAYS } from "@/lib/gmail/limits";
 import { Transaction } from "@/models/Transaction";
 import { SUPPORTED_CURRENCY_CODES } from "@/lib/constants/currencies";
 import type { ConfirmedTransaction } from "@/types/draft-transaction";
@@ -42,6 +44,32 @@ export async function syncGmailNowAction(): Promise<GmailActionResult> {
   if (!conn) return { ok: false, error: "Gmail is not connected." };
   // Already running is fine too: the page just shows that one.
   await startBackgroundSync(conn._id.toString());
+  revalidateAll();
+  return { ok: true };
+}
+
+const OlderSchema = z.object({ from: z.string().datetime() });
+
+/** Read mail from `from` onwards. Anything already handled is left alone. */
+export async function importOlderEmailsAction(input: { from: string }): Promise<GmailActionResult> {
+  const user = await requireUser();
+  const parsed = OlderSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Pick a valid date." };
+  const from = new Date(parsed.data.from);
+  // Two spare days, for time zones and a dialog left open overnight.
+  if (from.getTime() > Date.now() || from.getTime() < Date.now() - (MAX_IMPORT_DAYS + 2) * 86_400_000) {
+    return { ok: false, error: `Pick a start within the last ${MAX_IMPORT_DAYS} days.` };
+  }
+  const conn = await myConnection(user.appUserId);
+  if (!conn) return { ok: false, error: "Gmail is not connected." };
+
+  // A running sync would overwrite the new starting point when it finishes.
+  if (!(await claimSync(conn._id.toString()))) {
+    return { ok: false, error: "A sync is already running. Try again when it's done." };
+  }
+  await EmailConnection.updateOne({ _id: conn._id }, { $min: { syncCursor: from, backfillFrom: from } });
+  const claimed = await renewClaim(conn._id.toString());
+  if (claimed) continueInBackground(claimed);
   revalidateAll();
   return { ok: true };
 }
@@ -140,6 +168,113 @@ function senderName(from?: string): string | undefined {
   return from?.replace(/<[^>]+>/, "").replace(/"/g, "").trim() || undefined;
 }
 
+type ReviewUser = { appUserId: string; baseCurrency: string };
+
+/** Turn a reviewed email into a transaction. The caller refreshes the totals. */
+async function addReviewedEmail(user: ReviewUser, item: IImportedEmail, data: z.output<typeof ApproveSchema>, count?: boolean) {
+  const tx = await createEmailTransaction(
+    user.appUserId,
+    user.baseCurrency,
+    {
+      ...data,
+      date: new Date(data.date),
+      notes: item.draft?.notes,
+      isSubscription: item.draft?.isSubscription,
+      frequency: item.draft?.frequency,
+      insideWallet: count === undefined ? undefined : !count,
+      merchant: data.merchant || (count === undefined ? undefined : item.draft?.merchant || senderName(item.from)),
+      confidence: 1,
+      model: "user-reviewed",
+    },
+    { messageId: item.messageId, from: item.from, subject: item.subject }
+  );
+  item.status = "approved";
+  item.transaction = new Types.ObjectId(tx.id);
+  await item.save();
+  return tx;
+}
+
+async function refreshAfterReview(user: ReviewUser, expenseCategories: string[]) {
+  await invalidateUserDashboardCaches(user.appUserId);
+  await detectSubscriptions(user.appUserId, user.baseCurrency).catch(() => undefined);
+  if (expenseCategories.length) await checkBudgetAlerts(user.appUserId, [...new Set(expenseCategories)]);
+  revalidateAll();
+}
+
+const BulkSchema = z.object({
+  ids: z.array(z.string().refine((v) => Types.ObjectId.isValid(v))).min(1).max(MAX_BULK_REVIEW),
+  action: z.enum(["add", "dismiss"]),
+});
+
+/**
+ * Add or dismiss several emails. "Add" leaves the ones that need an answer
+ * (possible duplicate, self transfer, wallet money, no amount) in the list.
+ */
+export async function bulkReviewAction(
+  input: z.input<typeof BulkSchema>
+): Promise<{ ok: true; done: number; left: number } | { ok: false; error: string }> {
+  const user = await requireUser();
+  const parsed = BulkSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: `Select up to ${MAX_BULK_REVIEW} emails.` };
+  await connectToDatabase();
+  const filter = {
+    _id: { $in: parsed.data.ids.map((id) => new Types.ObjectId(id)) },
+    user: new Types.ObjectId(user.appUserId),
+    status: "needs_review" as const,
+  };
+
+  if (parsed.data.action === "dismiss") {
+    const res = await ImportedEmail.updateMany(filter, { $set: { status: "dismissed" } });
+    revalidateAll();
+    return { ok: true, done: res.modifiedCount, left: 0 };
+  }
+
+  const items = await ImportedEmail.find(filter).sort({ receivedAt: 1 });
+  const categories: string[] = [];
+  let done = 0;
+  let failed = false;
+  // One by one: two of them may be about the same payment.
+  for (const item of items) {
+    try {
+      const { draft } = item;
+      const data = ApproveSchema.safeParse({
+        ...draft,
+        category: draft?.category || "Uncategorized",
+        merchant: draft?.merchant ?? undefined,
+        description: draft?.description?.slice(0, 280),
+        paymentMethod: draft?.paymentMethod ?? undefined,
+      });
+      if (!draft || !data.success) continue;
+      if ((await planFor(user.appUserId, { ...draft, from: item.from, subject: item.subject })).ask) continue;
+      const dup = await findDuplicate(
+        user.appUserId,
+        {
+          ...draft,
+          date: new Date(draft.date),
+          email: { from: item.from ?? "", subject: item.subject ?? "", kind: item.kind, refs: item.refs ?? [] },
+        },
+        user.timeZone || "Asia/Kolkata"
+      );
+      if (dup) {
+        item.reason = `${POSSIBLE_DUPLICATE} of "${dup.label}"`;
+        item.duplicateOf = new Types.ObjectId(dup.id);
+        await item.save();
+        continue;
+      }
+      if (await findOtherHalfOfEmail(user.appUserId, item)) continue;
+      await addReviewedEmail(user, item, data.data);
+      if (data.data.type === "expense") categories.push(data.data.category);
+      done++;
+    } catch (err) {
+      failed = true;
+      console.error("[gmail] bulk add failed for one email", err);
+    }
+  }
+  await refreshAfterReview(user, categories);
+  if (failed && !done) return { ok: false, error: "Could not add them. Please try again." };
+  return { ok: true, done, left: items.length - done };
+}
+
 export async function approveImportedEmailAction(
   importId: string,
   confirmed: ConfirmedTransaction,
@@ -162,30 +297,8 @@ export async function approveImportedEmailAction(
       count
     );
   }
-  const tx = await createEmailTransaction(
-    user.appUserId,
-    user.baseCurrency,
-    {
-      ...data,
-      date: new Date(data.date),
-      notes: item.draft?.notes,
-      isSubscription: item.draft?.isSubscription,
-      frequency: item.draft?.frequency,
-      insideWallet: count === undefined ? undefined : !count,
-      merchant: data.merchant || (count === undefined ? undefined : item.draft?.merchant || senderName(item.from)),
-      confidence: 1,
-      model: "user-reviewed",
-    },
-    { messageId: item.messageId, from: item.from, subject: item.subject }
-  );
-  item.status = "approved";
-  item.transaction = new Types.ObjectId(tx.id);
-  await item.save();
-
-  await invalidateUserDashboardCaches(user.appUserId);
-  await detectSubscriptions(user.appUserId, user.baseCurrency).catch(() => undefined);
-  if (data.type === "expense") await checkBudgetAlerts(user.appUserId, [data.category]);
-  revalidateAll();
+  const tx = await addReviewedEmail(user, item, data, count);
+  await refreshAfterReview(user, data.type === "expense" ? [data.category] : []);
   return { ok: true, data: { id: tx.id } };
 }
 

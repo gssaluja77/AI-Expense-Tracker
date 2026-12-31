@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
+  History,
   Inbox,
   Loader2,
   Mail,
@@ -17,10 +18,12 @@ import { cn } from "@/lib/utils/cn";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   disconnectGmailAction,
+  importOlderEmailsAction,
   removeIgnoredSenderAction,
   syncGmailNowAction,
   updateGmailPreferencesAction,
 } from "@/actions/gmail";
+import { ImportOlderDialog } from "@/components/settings/ImportOlderDialog";
 import { announceSyncStarted } from "@/lib/gmail/sync-event";
 import type { GmailStatus } from "@/lib/gmail/queries";
 
@@ -68,6 +71,7 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
   );
   const [backfill, setBackfill] = useState("month");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [olderOpen, setOlderOpen] = useState(false);
   const [deleteHistory, setDeleteHistory] = useState(false);
   const conn = status.connection;
 
@@ -95,10 +99,11 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
     });
   }, [syncing, imported, needsReview, skipped, failed, paused]);
 
-  const syncNow = () =>
+  const startSync = (start: typeof syncGmailNowAction) =>
     startTransition(async () => {
       setMessage(null);
-      const res = await syncGmailNowAction();
+      const res = await start();
+      setOlderOpen(false);
       if (!res.ok) {
         setMessage({ tone: "error", text: res.error });
         return;
@@ -239,12 +244,21 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={syncNow}
+                  onClick={() => startSync(syncGmailNowAction)}
                   disabled={pending || syncing}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 sm:w-auto hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   {pending || syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                   {pending || syncing ? "Syncing…" : "Sync now"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOlderOpen(true)}
+                  disabled={pending || syncing}
+                  className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 sm:w-auto hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <History className="h-4 w-4" />
+                  Import older
                 </button>
               </div>
             </div>
@@ -330,6 +344,15 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
           </>
         )}
       </div>
+
+      {olderOpen ? (
+        <ImportOlderDialog
+          options={BACKFILL}
+          pending={pending}
+          onClose={() => setOlderOpen(false)}
+          onImport={(from) => startSync(() => importOlderEmailsAction({ from }))}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={confirmOpen}

@@ -44,7 +44,7 @@ export async function listMessageIds(
   const ids: string[] = [];
   let pageToken: string | undefined;
   do {
-    const params = new URLSearchParams({ q: query, maxResults: String(Math.min(100, max - ids.length)) });
+    const params = new URLSearchParams({ q: query, maxResults: String(Math.min(500, max - ids.length)) });
     if (pageToken) params.set("pageToken", pageToken);
     const page = await gmailFetch<{ messages?: { id: string }[]; nextPageToken?: string }>(
       accessToken,

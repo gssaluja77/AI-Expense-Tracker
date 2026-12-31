@@ -1,6 +1,6 @@
 import "server-only";
 import { Types } from "mongoose";
-import { ImportedEmail } from "@/models/ImportedEmail";
+import { ImportedEmail, type IImportedEmail } from "@/models/ImportedEmail";
 import { Transaction } from "@/models/Transaction";
 import { knownWalletEvent } from "@/lib/counting/rules";
 import type { PaymentMethod, TransactionType } from "@/types/transaction";
@@ -47,6 +47,20 @@ function couldBeLeg(leg: Omit<TransferLeg, "date" | "amount" | "currency">): boo
   if (/^(refunds?|salary)$/i.test(leg.category ?? "") || leg.kind === "refund") return false;
   if (leg.type === "transfer") return true;
   return leg.paymentMethod !== "card" && !["card_alert", "receipt", "subscription"].includes(leg.kind ?? "");
+}
+
+/** The other half for an email waiting under To Review. */
+export async function findOtherHalfOfEmail(
+  appUserId: string,
+  item: Pick<IImportedEmail, "_id" | "draft" | "kind" | "from" | "subject">
+): Promise<TransferMatch | null> {
+  const { draft } = item;
+  if (!draft || !(draft.amount > 0) || draft.insideWallet || knownWalletEvent(item.from, item.subject)) return null;
+  return findOtherHalf(
+    appUserId,
+    { ...draft, date: new Date(draft.date), kind: item.kind },
+    { ignoreImportId: item._id }
+  );
 }
 
 export async function findOtherHalf(

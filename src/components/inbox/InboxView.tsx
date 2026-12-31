@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight, Ban, CheckCircle2, Copy, EyeOff, Loader2, MailX, Pencil, RotateCcw, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useRedraw } from "@/lib/hooks/useRedraw";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
 import { isSupportedCurrency } from "@/lib/constants/currencies";
 import { PAYMENT_METHOD_LABELS } from "@/lib/constants/payment-methods";
 import { DraftReviewForm } from "@/components/transactions/DraftReviewForm";
 import {
   approveImportedEmailAction,
+  bulkReviewAction,
   confirmSelfTransferAction,
   dismissImportedEmailAction,
   ignoreSenderAction,
@@ -30,6 +32,15 @@ interface InboxViewProps {
 
 export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
   const { items } = list;
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const canSelect = tab === "review" && items.length > 1;
+  const toggle = (id: string, on: boolean) =>
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const hrefFor = (tabId: InboxTab, page = 1) => {
     const params = new URLSearchParams();
     if (tabId !== "review") params.set("tab", tabId);
@@ -81,6 +92,16 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
 
       {tab === "skipped" && counts.skipped > 0 ? <RecheckSkipped /> : null}
 
+      {tab === "review" ? (
+        <BulkBar
+          items={items}
+          ticked={ticked}
+          paged={list.pageCount > 1}
+          show={canSelect}
+          onTick={(ids) => setTicked(new Set(ids))}
+        />
+      ) : null}
+
       {items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
           {tab === "review"
@@ -93,7 +114,13 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
         <ul className="space-y-3">
           {items.map((item) =>
             tab === "review" ? (
-              <ReviewItem key={item.id} item={item} baseCurrency={baseCurrency} />
+              <ReviewItem
+                key={item.id}
+                item={item}
+                baseCurrency={baseCurrency}
+                ticked={ticked.has(item.id)}
+                onTick={canSelect ? (on) => toggle(item.id, on) : undefined}
+              />
             ) : (
               <HistoryItem key={item.id} item={item} />
             )
@@ -108,6 +135,131 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
         hrefFor={(p) => hrefFor(tab, p)}
       />
     </div>
+  );
+}
+
+/** Has to be looked at on its own, so "Add" for several leaves it in the list. */
+function needsAnswer(item: ImportedEmailItem): boolean {
+  const { draft } = item;
+  return (
+    !draft ||
+    !(draft.amount > 0) ||
+    !isSupportedCurrency(draft.currency) ||
+    item.askCounting ||
+    Boolean(item.otherHalf || item.duplicateOf)
+  );
+}
+
+const emails = (n: number) => `${n} email${n === 1 ? "" : "s"}`;
+
+/** Select several emails, then add or dismiss them together. */
+function BulkBar({
+  items,
+  ticked,
+  paged,
+  show,
+  onTick,
+}: {
+  items: ImportedEmailItem[];
+  ticked: ReadonlySet<string>;
+  paged: boolean;
+  show: boolean;
+  onTick: (ids: string[]) => void;
+}) {
+  const router = useRouter();
+  const [action, setAction] = useState<"add" | "dismiss" | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  useRedraw(message);
+
+  // Emails handled one by one, or on another page, no longer count.
+  const selected = items.filter((i) => ticked.has(i.id));
+  const ready = selected.filter((i) => !needsAnswer(i));
+  const waiting = selected.length - ready.length;
+  const all = selected.length === items.length;
+
+  const run = (what: "add" | "dismiss") => {
+    const ids = (what === "add" ? ready : selected).map((i) => i.id);
+    setAction(what);
+    startTransition(async () => {
+      setMessage(null);
+      const res = await bulkReviewAction({ ids, action: what }).catch(() => null);
+      if (!res?.ok) {
+        setMessage({ ok: false, text: res?.error ?? "Something went wrong. Please try again." });
+        return;
+      }
+      onTick([]);
+      const left = res.left
+        ? ` ${emails(res.left)} may be a duplicate or need${res.left === 1 ? "s" : ""} an answer from you, so ${res.left === 1 ? "it's" : "they're"} still here.`
+        : "";
+      setMessage({
+        ok: true,
+        text:
+          what === "add"
+            ? `${emails(res.done)} added to your transactions.${left}`
+            : `${emails(res.done)} dismissed. You can bring them back from Skipped.`,
+      });
+      router.refresh();
+    });
+  };
+
+  const button =
+    "inline-flex min-h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-60 sm:flex-none";
+
+  return (
+    <>
+      <p role="status" className={cn(message && "mb-3 text-sm", message?.ok ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+        {message?.text}
+      </p>
+      {show ? (
+        // Sticks right under the top bar. On phones <main> scrolls and its padding
+        // already clears that bar.
+        <div className="sticky -top-2 z-10 mb-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-md sm:px-5 md:top-[4.5rem] dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <label className="flex min-h-10 cursor-pointer items-center gap-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={all}
+                ref={(el) => {
+                  if (el) el.indeterminate = selected.length > 0 && !all;
+                }}
+                disabled={pending}
+                onChange={() => onTick(all ? [] : items.map((i) => i.id))}
+                className="h-4 w-4"
+              />
+              {selected.length ? `${selected.length} selected` : paged ? `Select all ${items.length} on this page` : "Select all"}
+            </label>
+            {selected.length ? (
+              <div className="flex w-full gap-2 sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => run("add")}
+                  disabled={pending || ready.length === 0}
+                  className={cn(button, "bg-brand-600 text-white hover:bg-brand-700")}
+                >
+                  {pending && action === "add" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                  Add {ready.length}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => run("dismiss")}
+                  disabled={pending}
+                  className={cn(button, "border border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800")}
+                >
+                  {pending && action === "dismiss" ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                  Not an expense
+                </button>
+              </div>
+            ) : null}
+          </div>
+          {waiting ? (
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              {waiting} of these need{waiting === 1 ? "s" : ""} an answer from you, so Add leaves {waiting === 1 ? "it" : "them"} here.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -156,7 +308,18 @@ function EmailHeader({ item }: { item: ImportedEmailItem }) {
   );
 }
 
-function ReviewItem({ item, baseCurrency }: { item: ImportedEmailItem; baseCurrency: string }) {
+function ReviewItem({
+  item,
+  baseCurrency,
+  ticked,
+  onTick,
+}: {
+  item: ImportedEmailItem;
+  baseCurrency: string;
+  ticked: boolean;
+  /** Left out when there is nothing to select together. */
+  onTick?: (on: boolean) => void;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [done, setDone] = useState<string | null>(null);
@@ -195,9 +358,27 @@ function ReviewItem({ item, baseCurrency }: { item: ImportedEmailItem; baseCurre
   }
 
   return (
-    <li className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <li
+      className={cn(
+        "rounded-2xl border bg-white p-4 shadow-sm sm:p-5 dark:bg-slate-900",
+        ticked ? "border-brand-500" : "border-slate-200 dark:border-slate-800"
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
-        <EmailHeader item={item} />
+        <div className="flex min-w-0 items-start gap-3">
+          {onTick ? (
+            <span className="tap-target flex shrink-0 pt-0.5">
+              <input
+                type="checkbox"
+                checked={ticked}
+                onChange={(e) => onTick(e.target.checked)}
+                aria-label={`Select ${item.subject}`}
+                className="relative z-[1] h-4 w-4 cursor-pointer"
+              />
+            </span>
+          ) : null}
+          <EmailHeader item={item} />
+        </div>
         <p className="shrink-0 text-right font-semibold tabular-nums">
           {draft.amount > 0 ? (
             <>
