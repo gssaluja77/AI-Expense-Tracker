@@ -191,7 +191,7 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
           <>
             <p className="text-slate-600 dark:text-slate-400">
               Connect your Gmail and TrackFlow will automatically log card alerts, UPI debits, receipts and
-              subscription renewals. Anything it isn&apos;t sure about waits for you under To review.
+              subscription renewals. Anything it isn&apos;t sure about waits for you under To Review.
             </p>
             <ul className="space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
               <li className="flex gap-2"><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />Read-only access: TrackFlow can never send, delete or change mail.</li>
@@ -273,7 +273,7 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
             <div className="grid grid-cols-3 gap-2 text-center">
               <Stat label="Imported" value={status.counts.imported} />
               <Link href="/dashboard/inbox" className="rounded-xl ring-brand-500 hover:ring-1">
-                <Stat label="To review" value={status.counts.needsReview} highlight={status.counts.needsReview > 0} />
+                <Stat label="To Review" value={status.counts.needsReview} highlight={status.counts.needsReview > 0} />
               </Link>
               <Link href="/dashboard/inbox?tab=skipped" className="rounded-xl ring-brand-500 hover:ring-1">
                 <Stat label="Skipped" value={status.counts.skipped} />
@@ -283,7 +283,7 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
             <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-medium text-slate-700 dark:text-slate-300">Auto-import</p>
-                <p className="text-xs text-slate-500">Emails it isn&apos;t sure about wait under To review</p>
+                <p className="text-xs text-slate-500">Emails it isn&apos;t sure about wait under To Review</p>
               </div>
               <select
                 aria-label="Auto-import strictness"
@@ -317,7 +317,7 @@ export function GmailConnectionCard({ status, flash }: { status: GmailStatus; fl
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Link href="/dashboard/inbox" className="inline-flex min-h-10 items-center gap-2 font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300">
                 <Inbox className="h-4 w-4" />
-                Open To review
+                Open To Review
               </Link>
               <button
                 type="button"

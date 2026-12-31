@@ -11,7 +11,7 @@ Ideas for future versions, in the order they are worth building. Nothing here is
 | # | Feature | What it does | Why it matters |
 |---|---|---|---|
 | 1 | Statement import (PDF/CSV) | Upload a bank or card statement and add the missing transactions | Catches payments the bank never emails about, the biggest gap in Gmail import |
-| 2 | Approve several emails at once | Tick many emails under To review, then add or dismiss them together | Clears a long review list quickly |
+| 2 | Approve several emails at once | Tick many emails under To Review, then add or dismiss them together | Clears a long review list quickly |
 | 3 | Monthly summary and unusual spending alerts | "Food is up 40% this month", sent as a notification | Tells you something without having to look |
 | 4 | Learn from corrections | Change a shop's category once and it is remembered | Fewer repeat fixes |
 | 5 | Suggested budgets | Propose limits based on past spending | Makes budgets easy to start |

@@ -31,7 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard/budgets", label: "Budgets", icon: PieChart },
   { href: "/dashboard/subscriptions", label: "Subscriptions", icon: Repeat },
   { href: "/dashboard/splits", label: "Splits", icon: Users },
-  { href: "/dashboard/inbox", label: "To review", shortLabel: "Review", icon: ClipboardCheck, tab: true },
+  { href: "/dashboard/inbox", label: "To Review", shortLabel: "Review", icon: ClipboardCheck, tab: true },
   {
     href: "/dashboard/chat?new=1",
     activePath: "/dashboard/chat",
