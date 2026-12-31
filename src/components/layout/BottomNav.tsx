@@ -12,9 +12,9 @@ import { BottomSheet, sheetItemClass } from "@/components/ui/BottomSheet";
 import { cn } from "@/lib/utils/cn";
 
 const TABS = NAV_ITEMS.filter((i) => i.tab);
-const REST = NAV_ITEMS.filter((i) => !i.tab);
+const REST = NAV_ITEMS.filter((i) => !i.tab && !i.inAccountMenu);
 
-/** Phone navigation: four main tabs, and "More" for every other page. */
+/** Phone navigation: four main tabs, and "More" for the rest. Settings is under the profile picture. */
 export function BottomNav({ pendingReviews }: { pendingReviews: number }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);

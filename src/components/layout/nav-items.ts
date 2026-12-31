@@ -20,7 +20,7 @@ export interface NavItem {
   icon: LucideIcon;
   /** Shown in the phone tab bar (room for 4); the rest is under "More". */
   tab?: boolean;
-  /** On computers it sits under the profile picture instead of the top menu. */
+  /** Sits under the profile picture instead of in the menus. */
   inAccountMenu?: boolean;
 }
 
