@@ -14,7 +14,7 @@ import { findDuplicate } from "@/lib/gmail/duplicates";
 import { planFor } from "@/lib/counting/store";
 import { extractRefs } from "@/lib/gmail/duplicate-rules";
 import { findOtherHalf } from "@/lib/gmail/self-transfer";
-import { aiModelId } from "@/lib/ai/model";
+import { aiModelId, isAiConfigured } from "@/lib/ai/model";
 import { applySelfTransfer } from "@/lib/constants/payment-methods";
 import { isSupportedCurrency } from "@/lib/constants/currencies";
 import { invalidateUserDashboardCaches } from "@/lib/transactions/persist";
@@ -44,6 +44,13 @@ const WALLET_REASON = "This money seems to stay in a store wallet";
  * Ids are cheap (500 per request): keep it far above a year of money emails.
  */
 const LIST_CAP = 10_000;
+const AI_BUSY_MESSAGE = "The AI is busy right now. The remaining emails will be read on the next sync.";
+/** No AI was available. These are read again as soon as there is one. */
+const WITHOUT_AI_REASON = "Read without AI, please check";
+/** The AI was asked and still couldn't make sense of it: final. */
+const UNREADABLE_REASON = "Couldn't read this one fully, please check";
+/** Emails from WITHOUT_AI_REASON to read again per run. */
+const REREAD_CAP = 24;
 const LOCK_MS = 3 * 60_000;
 const CURSOR_OVERLAP_MS = 60 * 60_000;
 const FETCH_CONCURRENCY = 5;
@@ -166,8 +173,8 @@ export async function syncConnection(connectionId: string, opts: SyncOptions = {
       else skippedByRules.set(email.id, verdict.reason);
     }
 
-    const { results, quotaExhausted } = outOfTime()
-      ? { results: new Map(), quotaExhausted: false }
+    const { results, aiUnavailable } = outOfTime()
+      ? { results: new Map(), aiUnavailable: false }
       : await extractTransactions(candidates, {
           baseCurrency,
           // Leave room to save results before a serverless time limit hits.
@@ -198,15 +205,28 @@ export async function syncConnection(connectionId: string, opts: SyncOptions = {
     }
 
     result.hasMore = result.processed < todo.length || ids.length >= LIST_CAP;
-    if (quotaExhausted) {
-      result.message = "AI quota reached. The remaining emails will be processed on the next sync.";
+    if (aiUnavailable) {
+      result.message = AI_BUSY_MESSAGE;
     }
 
     const fullyCaughtUp = result.processed === todo.length && ids.length < LIST_CAP;
     const nextCursor = fullyCaughtUp ? now : lastProcessedAt ?? conn.syncCursor;
 
+    // Caught up: use the time left on emails that were once read without AI.
+    let reread = 0;
+    if (fullyCaughtUp && !aiUnavailable && isAiConfigured() && !outOfTime()) {
+      const again = await rereadWithAi(conn, appUserId, baseCurrency, timeZone, accessToken, {
+        softDeadline: started + budget * 0.7,
+        hardDeadline: started + budget + 5_000,
+      });
+      reread = again.done;
+      result.imported += again.imported;
+      importedCategories.push(...again.categories);
+      result.hasMore ||= again.more;
+    }
+
     // Only go on if this pass got somewhere, or it could loop forever.
-    const lockHeld = Boolean(opts.holdLock && result.hasMore && !quotaExhausted && result.processed > 0);
+    const lockHeld = Boolean(opts.holdLock && result.hasMore && !aiUnavailable && result.processed + reread > 0);
     result.lockHeld = lockHeld;
 
     await EmailConnection.updateOne(
@@ -217,11 +237,11 @@ export async function syncConnection(connectionId: string, opts: SyncOptions = {
           lastSyncAt: new Date(),
           status: "active",
           // Status stays "active": this is a pause, shown as a note.
-          ...(quotaExhausted ? { lastError: result.message } : {}),
+          ...(aiUnavailable ? { lastError: result.message } : {}),
           ...(lockHeld ? { syncLockedUntil: new Date(Date.now() + LOCK_MS) } : {}),
         },
         $unset: {
-          ...(quotaExhausted ? {} : { lastError: 1 }),
+          ...(aiUnavailable ? {} : { lastError: 1 }),
           ...(lockHeld ? {} : { syncLockedUntil: 1 }),
         },
       }
@@ -283,8 +303,22 @@ async function getAccessToken(conn: IEmailConnection): Promise<string> {
 async function recordEmail(
   conn: IEmailConnection,
   email: ParsedEmail,
-  fields: Partial<Pick<IImportedEmail, "status" | "reason" | "kind" | "confidence" | "draft" | "duplicateOf" | "transaction" | "extractor">>
+  fields: Partial<Pick<IImportedEmail, "status" | "reason" | "kind" | "confidence" | "draft" | "duplicateOf" | "transaction" | "extractor">>,
+  /** Row to update, when this email was already waiting for review. */
+  waitingId?: Types.ObjectId
 ) {
+  if (waitingId) {
+    const { status, reason, kind, confidence, draft, duplicateOf, transaction, extractor } = fields;
+    const values = Object.entries({ status, reason, kind, confidence, draft, duplicateOf, transaction, extractor });
+    await ImportedEmail.updateOne(
+      { _id: waitingId, status: "needs_review" },
+      {
+        $set: Object.fromEntries(values.filter(([, v]) => v !== undefined)),
+        $unset: Object.fromEntries(values.filter(([, v]) => v === undefined).map(([k]) => [k, 1])),
+      }
+    );
+    return;
+  }
   await ImportedEmail.updateOne(
     { user: conn.user, messageId: email.id },
     {
@@ -379,6 +413,63 @@ async function settleDuplicateReviews(
   return { imported, categories };
 }
 
+/** Give emails that were read without AI a proper reading, and settle them. */
+async function rereadWithAi(
+  conn: IEmailConnection,
+  appUserId: string,
+  baseCurrency: string,
+  timeZone: string,
+  accessToken: string,
+  deadlines: { softDeadline: number; hardDeadline: number }
+): Promise<{ done: number; imported: number; categories: string[]; more: boolean }> {
+  // Older rows have a slightly different wording.
+  const filter = { user: conn.user, status: "needs_review" as const, reason: { $regex: "without AI" } };
+  const rows = await ImportedEmail.find(filter).sort({ receivedAt: 1 }).limit(REREAD_CAP);
+  const out = { done: 0, imported: 0, categories: [] as string[], more: false };
+  if (!rows.length) return out;
+
+  const emails = new Map<string, ParsedEmail>();
+  for (let i = 0; i < rows.length; i += FETCH_CONCURRENCY) {
+    await Promise.all(
+      rows.slice(i, i + FETCH_CONCURRENCY).map(async (row) => {
+        try {
+          emails.set(row.messageId, await getMessage(accessToken, row.messageId));
+        } catch (err) {
+          if (!(err instanceof GmailApiError) || err.status !== 404) return;
+          // Deleted from Gmail: nothing left to read.
+          await ImportedEmail.updateOne({ _id: row._id, status: "needs_review" }, { $set: { reason: UNREADABLE_REASON } });
+          out.done++;
+        }
+      })
+    );
+  }
+
+  const verdicts = new Map([...emails.values()].map((e) => [e.id, prefilter(e, conn.ignoredSenders)]));
+  const { results } = await extractTransactions(
+    [...emails.values()].filter((e) => verdicts.get(e.id)!.keep),
+    { baseCurrency, ...deadlines }
+  );
+
+  for (const row of rows) {
+    const email = emails.get(row.messageId);
+    if (!email) continue;
+    // Answered by the user, or disconnected, in the meantime.
+    if (!(await ImportedEmail.exists({ _id: row._id, status: "needs_review" }))) continue;
+    const verdict = verdicts.get(email.id)!;
+    const extracted = results.get(email.id);
+    if (!verdict.keep) {
+      await recordEmail(conn, email, { status: "skipped", reason: verdict.reason }, row._id);
+    } else if (extracted) {
+      const handled = await handleExtraction(conn, appUserId, baseCurrency, timeZone, email, extracted, row._id);
+      if (handled.outcome === "imported") out.imported++;
+      if (handled.category) out.categories.push(handled.category);
+    } else continue;
+    out.done++;
+  }
+  out.more = (await ImportedEmail.countDocuments(filter)) > 0;
+  return out;
+}
+
 type Outcome = "imported" | "needsReview" | "skipped";
 type Handled = { outcome: Outcome; category?: string };
 
@@ -388,7 +479,8 @@ async function handleExtraction(
   baseCurrency: string,
   timeZone: string,
   email: ParsedEmail,
-  x: ExtractedEmail & { extractor: "ai" | "rules" }
+  x: ExtractedEmail & { extractor: "ai" | "rules" },
+  waitingId?: Types.ObjectId
 ): Promise<Handled> {
   if (!x.isTransaction || !x.amount || x.amount <= 0) {
     await recordEmail(conn, email, {
@@ -396,7 +488,7 @@ async function handleExtraction(
       kind: x.kind,
       reason: x.reason || "Not a transaction",
       extractor: x.extractor,
-    });
+    }, waitingId);
     return { outcome: "skipped" };
   }
 
@@ -433,7 +525,7 @@ async function handleExtraction(
       draft,
       duplicateOf: duplicateOf ? new Types.ObjectId(duplicateOf) : undefined,
       extractor: x.extractor,
-    });
+    }, waitingId);
     return { outcome: "needsReview" };
   };
 
@@ -463,7 +555,7 @@ async function handleExtraction(
       draft,
       duplicateOf: new Types.ObjectId(dup.id),
       extractor: x.extractor,
-    });
+    }, waitingId);
     return { outcome: "skipped" };
   }
   if (dup) return review(`${POSSIBLE_DUPLICATE} of "${dup.label}"`, dup.id);
@@ -472,10 +564,11 @@ async function handleExtraction(
   const isWalletMoney = !plan.counted && plan.type !== "transfer";
   const otherHalf = isWalletMoney
     ? null
-    : await findOtherHalf(appUserId, { ...draft, currency, date, kind: x.kind });
+    : await findOtherHalf(appUserId, { ...draft, currency, date, kind: x.kind }, { ignoreImportId: waitingId });
   if (otherHalf) return review(OTHER_HALF_REASON);
   if (confidence < conn.autoImportThreshold) {
-    return review(x.extractor === "rules" ? "Read without AI, please check" : "Not sure about this one, please check");
+    if (x.extractor === "ai") return review("Not sure about this one, please check");
+    return review(isAiConfigured() ? UNREADABLE_REASON : WITHOUT_AI_REASON);
   }
 
   const tx = await createEmailTransaction(
@@ -491,7 +584,7 @@ async function handleExtraction(
     draft,
     transaction: new Types.ObjectId(tx.id),
     extractor: x.extractor,
-  });
+  }, waitingId);
   return { outcome: "imported", category: plan.counted && draft.type === "expense" ? draft.category : undefined };
 }
 

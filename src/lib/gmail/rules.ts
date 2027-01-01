@@ -44,6 +44,22 @@ const OTP_RE = /\b(otp|one[- ]time password|verification code|login code|securit
 const OTP_BODY_RE = /\b(is your (otp|one[- ]time password|verification code)|otp (is|for))\b/i;
 const NEWSLETTER_RE = /\b(newsletter|webinar|% off|flat \d+%|sale ends|limited time offer|pre-approved|you('ve| have) won|apply now)\b/i;
 
+/** "Get 2 Months of Premium for ₹69": an offer, unless it is about an order. */
+const OFFER_SUBJECT_RE = /^\W*(get|enjoy|grab|try|save|unlock|claim|win|come back)\b.*(₹|\brs\b|\binr\b|\$|€|%|\bfree\b|\boff\b)/i;
+const ABOUT_A_PAYMENT_RE = /\b(receipt|invoice|order|refund(ed)?|paid|payment|credited|debited|reversed)\b/i;
+const FAILED_RE =
+  /\b(payment|transaction|txn|purchase|order|transfer|charge|auto-?pay|mandate|renewal)\b[^.\n]{0,40}\b(failed|declined|unsuccessful|not successful|(could not|couldn't|was not|wasn't) (be )?(processed|completed))\b|\b(failed|declined|unsuccessful) (payment|transaction|txn|purchase|transfer|charge)\b/i;
+const MONEY_BACK_RE = /\b(refund(ed)?|reversed|reversal|credited)\b/i;
+
+/** The subject says no money was taken. Money coming back still counts. */
+function saysPaymentFailed(subject: string): boolean {
+  return FAILED_RE.test(subject) && !MONEY_BACK_RE.test(subject);
+}
+
+function isOffer(subject: string): boolean {
+  return NEWSLETTER_RE.test(subject) || (OFFER_SUBJECT_RE.test(subject) && !ABOUT_A_PAYMENT_RE.test(subject));
+}
+
 export type PrefilterResult = { keep: true } | { keep: false; reason: string };
 
 export function prefilter(email: ParsedEmail, ignoredSenders: string[]): PrefilterResult {
@@ -56,8 +72,11 @@ export function prefilter(email: ParsedEmail, ignoredSenders: string[]): Prefilt
   if (OTP_RE.test(email.subject) || OTP_BODY_RE.test(head)) {
     return { keep: false, reason: "Looks like an OTP / verification email" };
   }
-  if (NEWSLETTER_RE.test(email.subject)) {
+  if (isOffer(email.subject)) {
     return { keep: false, reason: "Looks like a promotion" };
+  }
+  if (saysPaymentFailed(email.subject)) {
+    return { keep: false, reason: "The payment failed" };
   }
   if (!hasAmount(`${email.subject}\n${email.text}`)) {
     return { keep: false, reason: "No amount found" };
@@ -116,11 +135,53 @@ function parseAmount(raw: string): number {
   return Number(m ? `${whole}.${m[2]}` : whole);
 }
 
+const CARD_ALERT_RE =
+  /(₹|\brs\.?|\binr)\s?(\d[\d,.]*\d|\d)\s+(?:(?:has been|was)\s+)?(?:debited|spent|charged)\s+(?:from|on|using|via)\s+(?:your\s+)?[^.;]{0,50}?\bcard\b[^.;]{0,30}?(\d{4})\s+(?:towards|at|to)\s+([A-Za-z0-9][A-Za-z0-9 &.'*_/-]{1,40}?)\s+on\s+\d/i;
+
+/**
+ * A bank's own "Rs X was debited from your card ending 1234 towards Y on Z".
+ * It states everything, so it needs neither the AI nor a person.
+ */
+export function readCardAlert(email: ParsedEmail): ExtractedEmail | null {
+  const text = `${email.subject}\n${email.text}`.slice(0, 1500).replace(/\s+/g, " ");
+  // Anything that could mean "but not really" is left for the AI.
+  if (/\b(failed|declined|unsuccessful|reversed|reversal|refund(ed)?|will be)\b/i.test(text)) return null;
+  const m = text.match(CARD_ALERT_RE);
+  if (!m) return null;
+  const amount = parseAmount(m[2]);
+  const merchant = cleanMerchant(m[4]);
+  if (!(amount > 0) || !merchant) return null;
+  return {
+    id: email.id,
+    isTransaction: true,
+    kind: "card_alert",
+    type: "expense",
+    amount,
+    currency: "INR",
+    merchant,
+    category: guessCategory(merchant),
+    date: parseDate(text.slice(m.index), email.receivedAt).toISOString().slice(0, 10),
+    paymentMethod: "card",
+    cardLast4: m[3],
+    description: `Card payment to ${merchant}`,
+    confidence: 0.95,
+  };
+}
+
 export function extractWithRules(email: ParsedEmail): ExtractedEmail {
   const text = `${email.subject}\n${email.text}`.slice(0, 3000);
 
   if (STATEMENT_RE.test(text)) {
     return { id: email.id, isTransaction: false, kind: "bill", reason: "Statement / payment reminder, not a charge" };
+  }
+
+  const opening = email.text.slice(0, 400);
+  const failed = FAILED_RE.test(opening) || /\b(was|is|has been) (declined|unsuccessful)\b/i.test(opening);
+  if (saysPaymentFailed(email.subject) || (failed && !MONEY_BACK_RE.test(email.subject))) {
+    return { id: email.id, isTransaction: false, kind: "other", reason: "The payment failed" };
+  }
+  if (isOffer(email.subject)) {
+    return { id: email.id, isTransaction: false, kind: "other", reason: "Looks like a promotion" };
   }
 
   let amount: number | undefined;
@@ -149,7 +210,8 @@ export function extractWithRules(email: ParsedEmail): ExtractedEmail {
       (c) =>
         c &&
         !/^(your|you|the|a\/c|account|acct|card|rs|inr|usd|us\$|eur|visa|master ?card|rupay|amex|american express|debit|credit)\b/i.test(c) &&
-        !/\bending\b/i.test(c)
+        // "to inform you that Rs…" is a sentence, not a shop.
+        !/\b(ending|you|that)\b/i.test(c)
     );
   const merchant = rawMerchant ? cleanMerchant(rawMerchant) : senderName(email);
   const card = text.match(CARD_RE)?.[1];
@@ -210,7 +272,7 @@ const CATEGORY_KEYWORDS: Array<[string, RegExp]> = [
   ["Subscriptions", /netflix|spotify|prime video|hotstar|youtube premium|apple\.com|icloud|google one|chatgpt|openai|adobe|notion|github|jiocinema|zee5|sonyliv|audible|dropbox/i],
   ["Food", /swiggy|zomato|domino|pizza|mcdonald|kfc|starbucks|cafe|restaurant|eatsure|burger|dunzo daily/i],
   ["Groceries", /blinkit|zepto|bigbasket|instamart|grofers|dmart|jiomart|grocery|supermarket|nature'?s basket/i],
-  ["Transport", /uber|ola|rapido|bolt|lyft|metro|irctc|redbus|fuel|petrol|indian oil|hpcl|bpcl|shell|fastag/i],
+  ["Transport", /\buber|\bola\b|rapido|\bbolt\b|\blyft|\bmetro\b|irctc|redbus|fuel|petrol|indian oil|hpcl|bpcl|shell|fastag/i],
   ["Travel", /makemytrip|goibibo|indigo|air india|vistara|akasa|airbnb|booking\.com|oyo|cleartrip|ixigo|agoda/i],
   ["Electronics", /croma|reliance digital|vijay sales|mediamarkt|best buy|apple store/i],
   ["Shopping", /amazon|flipkart|myntra|ajio|meesho|nykaa|tata cliq|ikea|decathlon/i],

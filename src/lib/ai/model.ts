@@ -176,6 +176,8 @@ function describe(err: unknown): string {
 
 /** Give up on a model that hangs, so the next one gets a chance. */
 const ATTEMPT_TIMEOUT_MS = 25_000;
+/** Same, for background reading, where the quick models come first. */
+const FAST_ATTEMPT_TIMEOUT_MS = 15_000;
 /**
  * Give up on the whole chain in time to still send a proper message: the host
  * ends the request at 60s, which the user would only see as "network error".
@@ -218,7 +220,10 @@ class FallbackChainModel implements LanguageModelV1 {
   readonly supportsStructuredOutputs = false;
   readonly supportsImageUrls = false;
 
-  constructor(private readonly chain: ModelSpec[]) {
+  constructor(
+    private readonly chain: ModelSpec[],
+    private readonly attemptTimeoutMs = ATTEMPT_TIMEOUT_MS
+  ) {
     this.modelId = chain.map((s) => s.id).join(" → ");
   }
 
@@ -241,7 +246,7 @@ class FallbackChainModel implements LanguageModelV1 {
     const deadline = Date.now() + CHAIN_BUDGET_MS;
     for (const spec of this.ordered()) {
       if (options.abortSignal?.aborted) break;
-      const wait = Math.min(ATTEMPT_TIMEOUT_MS, deadline - Date.now());
+      const wait = Math.min(this.attemptTimeoutMs, deadline - Date.now());
       if (wait < 2_000) break;
       const key = `${spec.provider}:${spec.id}`;
       // Only covers the wait for a response: cleared before a stream is read.
@@ -300,6 +305,23 @@ export function getModel(): LanguageModelV1 {
   if (!chain.length) throw new Error(AI_NOT_CONFIGURED_MESSAGE);
   chainModel ??= new FallbackChainModel(chain);
   return chainModel;
+}
+
+let fastModel: FallbackChainModel | null = null;
+
+/**
+ * The same chain with the light Gemini models first. They answer in about a
+ * second, where the bigger one can take most of a sync's time limit.
+ */
+export function getFastModel(): LanguageModelV1 {
+  const chain = modelChain();
+  if (!chain.length) throw new Error(AI_NOT_CONFIGURED_MESSAGE);
+  const isLight = (s: ModelSpec) => s.provider === "google" && /lite/.test(s.id);
+  fastModel ??= new FallbackChainModel(
+    process.env.AI_MODELS?.trim() ? chain : [...chain.filter(isLight), ...chain.filter((s) => !isLight(s))],
+    FAST_ATTEMPT_TIMEOUT_MS
+  );
+  return fastModel;
 }
 
 /**

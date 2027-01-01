@@ -1,18 +1,19 @@
 import "server-only";
-import { generateObject, jsonSchema, zodSchema } from "ai";
+import { NoObjectGeneratedError, generateObject, jsonSchema, zodSchema } from "ai";
 import { z } from "zod";
-import { getModel, isAiConfigured, isQuotaError } from "@/lib/ai/model";
+import { getFastModel, isAiConfigured } from "@/lib/ai/model";
 import { PAYMENT_METHODS } from "@/lib/constants/payment-methods";
 import type { ParsedEmail } from "@/lib/gmail/client";
-import { extractWithRules } from "@/lib/gmail/rules";
+import { extractWithRules, readCardAlert } from "@/lib/gmail/rules";
 
 /**
  * Turns financial emails into structured transaction candidates.
  *
  * Emails are sent to the model in small batches (one request for several
- * emails) to stay comfortably inside free-tier request limits. When no AI
- * provider is configured, or the AI call fails, we fall back to the regex
- * extractor so sync still works — just with lower confidence.
+ * emails) to stay comfortably inside free-tier request limits. When the AI is
+ * busy the emails WAIT for the next sync: the regex extractor can't tell an
+ * offer from a receipt, so its guesses would all end up with the user. It is
+ * only used when no AI is configured, or the AI can't make sense of an email.
  */
 
 const KINDS = [
@@ -54,9 +55,24 @@ export type ExtractedEmail = Pick<Requested, "id" | "isTransaction" | "kind"> & 
   [K in Exclude<keyof Requested, "id" | "isTransaction" | "kind">]?: NonNullable<Requested[K]>;
 };
 
+/** Light models sometimes write numbers as text ("2,100.00"). */
+const looseNumber = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => {
+    if (typeof v !== "string") return v;
+    const n = Number(v.replace(/,/g, ""));
+    return v.trim() && Number.isFinite(n) ? n : null;
+  }, schema);
+
 /** What we accept: gaps are fine here, `extractTransactions` deals with them. */
 const AcceptedBatchSchema = z.object({
-  results: z.array(RequestedEmailSchema.partial().required({ id: true, isTransaction: true, kind: true })),
+  results: z.array(
+    RequestedEmailSchema.extend({
+      amount: looseNumber(z.number().nullable()),
+      confidence: looseNumber(z.number().min(0).max(1).nullable()),
+    })
+      .partial()
+      .required({ id: true, isTransaction: true, kind: true })
+  ),
 });
 
 const BatchSchema = jsonSchema<z.infer<typeof AcceptedBatchSchema>>(
@@ -116,11 +132,10 @@ function formatEmail(e: ParsedEmail): string {
 export interface ExtractionOutcome {
   results: Map<string, ExtractedEmail & { extractor: "ai" | "rules" }>;
   /**
-   * Set when the AI provider refused for quota reasons. Emails from that
-   * batch onward get NO result, so the caller leaves them for the next sync
-   * (when quota is back) instead of settling for lower-quality rules.
+   * The AI was busy, out of quota or too slow. Emails from that batch onward
+   * get NO result, so the caller leaves them for the next sync.
    */
-  quotaExhausted: boolean;
+  aiUnavailable: boolean;
 }
 
 type Extracted = ExtractedEmail & { extractor: "ai" | "rules" };
@@ -148,6 +163,9 @@ function completeWithRules(email: ParsedEmail, ai: ExtractedEmail | undefined): 
   };
 }
 
+/** Everyday shops whose card alerts don't need the AI. The rest might be a subscription, wallet top-up… */
+const PLAIN_CATEGORIES = new Set(["Food", "Groceries", "Transport", "Travel", "Shopping", "Health"]);
+
 export async function extractTransactions(
   emails: ParsedEmail[],
   opts: {
@@ -164,12 +182,11 @@ export async function extractTransactions(
   const useAi = (opts.useAi ?? true) && isAiConfigured();
   const batchSize = opts.batchSize ?? 6;
   const pastSoftDeadline = () => opts.softDeadline !== undefined && Date.now() > opts.softDeadline;
-  const pastHardDeadline = () => opts.hardDeadline !== undefined && Date.now() >= opts.hardDeadline;
-  let quotaExhausted = false;
+  let aiUnavailable = false;
 
   const askAi = async (batch: ParsedEmail[]) => {
     const { object } = await generateObject({
-      model: getModel(),
+      model: getFastModel(),
       schema: BatchSchema,
       system: systemPrompt(opts.baseCurrency, new Date().toISOString().slice(0, 10)),
       prompt: batch.map(formatEmail).join("\n\n"),
@@ -183,39 +200,54 @@ export async function extractTransactions(
     return new Map(object.results.map((r) => [r.id, dropNulls(r)]));
   };
 
-  for (let i = 0; i < emails.length; i += batchSize) {
-    const batch = emails.slice(i, i + batchSize);
-    if (!useAi) {
-      for (const e of batch) results.set(e.id, { ...extractWithRules(e), extractor: "rules" });
-      continue;
+  /** Null when the AI answered but the answer was unusable. Throws when it is unavailable. */
+  const tryAi = async (batch: ParsedEmail[]) => {
+    try {
+      return await askAi(batch);
+    } catch (err) {
+      if (!NoObjectGeneratedError.isInstance(err)) throw err;
+      console.warn("[gmail/extract] unusable AI answer", err.message.slice(0, 200));
+      return null;
     }
+  };
+
+  const forAi: ParsedEmail[] = [];
+  for (const e of emails) {
+    const alert = readCardAlert(e);
+    if (alert && (!useAi || PLAIN_CATEGORIES.has(alert.category ?? ""))) results.set(e.id, { ...alert, extractor: "rules" });
+    else if (!useAi) results.set(e.id, { ...extractWithRules(e), extractor: "rules" });
+    else forAi.push(e);
+  }
+
+  for (let i = 0; i < forAi.length; i += batchSize) {
+    const batch = forAi.slice(i, i + batchSize);
     // The first batch always runs, so every sync makes some progress.
     if (i > 0 && pastSoftDeadline()) break;
 
-    let found = new Map<string, ExtractedEmail>();
+    const found = new Map<string, ExtractedEmail>();
     try {
-      found = await askAi(batch);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (isQuotaError(err)) {
-        quotaExhausted = true;
-        console.warn("[gmail/extract] AI quota exhausted; deferring the rest", message.slice(0, 200));
-        break;
-      }
-      if (pastHardDeadline() && i > 0) break;
-      console.warn("[gmail/extract] AI batch failed, using rules", message.slice(0, 200));
-    }
+      const answer = await tryAi(batch);
+      for (const [id, r] of answer ?? []) found.set(id, r);
 
-    // One more try for emails the model skipped or left without an amount.
-    const incomplete = batch.filter((e) => isIncomplete(found.get(e.id)));
-    if (found.size > 0 && incomplete.length > 0 && !pastSoftDeadline()) {
-      try {
-        for (const [id, r] of await askAi(incomplete)) {
+      // Another go for emails it skipped or left without an amount. If the
+      // whole answer was unusable, one at a time, so one odd email can't
+      // spoil it for the others.
+      const incomplete = batch.filter((e) => isIncomplete(found.get(e.id)));
+      const groups = answer ? [incomplete] : incomplete.map((e) => [e]);
+      for (const group of groups.filter((g) => g.length > 0)) {
+        for (const [id, r] of (await tryAi(group)) ?? []) {
           if (isIncomplete(found.get(id))) found.set(id, r);
         }
-      } catch (err) {
-        console.warn("[gmail/extract] retry failed, using rules", String(err).slice(0, 200));
       }
+    } catch (err) {
+      console.warn("[gmail/extract] AI unavailable; the rest waits", String(err).slice(0, 200));
+      aiUnavailable = true;
+      // Keep what it did read before it went away.
+      for (const e of batch) {
+        const r = found.get(e.id);
+        if (r && !isIncomplete(r)) results.set(e.id, { ...r, extractor: "ai" });
+      }
+      break;
     }
 
     for (const e of batch) {
@@ -224,5 +256,5 @@ export async function extractTransactions(
     }
   }
 
-  return { results, quotaExhausted };
+  return { results, aiUnavailable };
 }
