@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight, Ban, CheckCircle2, Copy, EyeOff, Loader2, MailX, Pencil, RotateCcw, Sparkles, X } from "lucide-react";
@@ -31,6 +31,11 @@ interface InboxViewProps {
 }
 
 export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
+  const router = useRouter();
+  // The tab that was clicked, highlighted at once while its emails load.
+  const [shownTab, setShownTab] = useOptimistic(tab);
+  const [, startSwitch] = useTransition();
+  const switching = shownTab !== tab;
   const { items } = list;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const canSelect = tab === "review" && items.length > 1;
@@ -48,6 +53,15 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
     const qs = params.toString();
     return qs ? `/dashboard/inbox?${qs}` : "/dashboard/inbox";
   };
+  const switchTo = (e: MouseEvent, id: InboxTab) => {
+    // Leave "open in a new browser tab" to the browser.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    startSwitch(() => {
+      setShownTab(id);
+      router.push(hrefFor(id));
+    });
+  };
   const tabs: Array<{ id: InboxTab; label: string; count: number }> = [
     { id: "review", label: "Needs review", count: counts.needsReview },
     { id: "imported", label: "Imported", count: counts.imported },
@@ -61,9 +75,11 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
           <Link
             key={t.id}
             href={hrefFor(t.id)}
+            onClick={(e) => switchTo(e, t.id)}
+            aria-current={shownTab === t.id ? "page" : undefined}
             className={cn(
               "flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1 py-2.5 text-[13px] sm:gap-2 sm:px-3 sm:py-2 sm:text-sm font-medium transition",
-              tab === t.id
+              shownTab === t.id
                 ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             )}
@@ -90,50 +106,60 @@ export function InboxView({ tab, list, counts, baseCurrency }: InboxViewProps) {
         ))}
       </nav>
 
-      {tab === "skipped" && counts.skipped > 0 ? <RecheckSkipped /> : null}
-
-      {tab === "review" ? (
-        <BulkBar
-          items={items}
-          ticked={ticked}
-          paged={list.pageCount > 1}
-          show={canSelect}
-          onTick={(ids) => setTicked(new Set(ids))}
-        />
+      {switching ? (
+        <div role="status" className="flex justify-center py-20">
+          <Loader2 className="h-8 w-8 animate-spin text-brand-600 dark:text-brand-400" />
+          <span className="sr-only">Loading</span>
+        </div>
       ) : null}
 
-      {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          {tab === "review"
-            ? "Nothing to review. You're all caught up."
-            : tab === "imported"
-              ? "No emails imported yet. New ones appear after the next sync."
-              : "No skipped emails."}
-        </div>
-      ) : (
-        <ul className="space-y-3">
-          {items.map((item) =>
-            tab === "review" ? (
-              <ReviewItem
-                key={item.id}
-                item={item}
-                baseCurrency={baseCurrency}
-                ticked={ticked.has(item.id)}
-                onTick={canSelect ? (on) => toggle(item.id, on) : undefined}
-              />
-            ) : (
-              <HistoryItem key={item.id} item={item} />
-            )
-          )}
-        </ul>
-      )}
-      <Pager
-        className="mt-4"
-        page={list.page}
-        pageCount={list.pageCount}
-        total={list.total}
-        hrefFor={(p) => hrefFor(tab, p)}
-      />
+      {/* Hidden, not removed: half-filled forms survive if the switch fails. */}
+      <div hidden={switching}>
+        {tab === "skipped" && counts.skipped > 0 ? <RecheckSkipped /> : null}
+
+        {tab === "review" ? (
+          <BulkBar
+            items={items}
+            ticked={ticked}
+            paged={list.pageCount > 1}
+            show={canSelect}
+            onTick={(ids) => setTicked(new Set(ids))}
+          />
+        ) : null}
+
+        {items.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+            {tab === "review"
+              ? "Nothing to review. You're all caught up."
+              : tab === "imported"
+                ? "No emails imported yet. New ones appear after the next sync."
+                : "No skipped emails."}
+          </div>
+        ) : (
+          <ul className="space-y-3">
+            {items.map((item) =>
+              tab === "review" ? (
+                <ReviewItem
+                  key={item.id}
+                  item={item}
+                  baseCurrency={baseCurrency}
+                  ticked={ticked.has(item.id)}
+                  onTick={canSelect ? (on) => toggle(item.id, on) : undefined}
+                />
+              ) : (
+                <HistoryItem key={item.id} item={item} />
+              )
+            )}
+          </ul>
+        )}
+        <Pager
+          className="mt-4"
+          page={list.page}
+          pageCount={list.pageCount}
+          total={list.total}
+          hrefFor={(p) => hrefFor(tab, p)}
+        />
+      </div>
     </div>
   );
 }
